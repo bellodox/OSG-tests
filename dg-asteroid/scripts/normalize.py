@@ -10,7 +10,9 @@ import re
 import sys
 from pathlib import Path
 
-NEAR_ZERO = 1e-6  # time-history sums that cancel to zero differ only by round-off
+# Momentum and added-mass sums that cancel to zero differ only by round-off between process counts.
+# Values below this fraction of the initial impact momentum count as zero; all others are compared exactly.
+ROUND_OFF = 1e-8
 
 
 def read_vtk(path):
@@ -60,7 +62,9 @@ def time_history(path):
     rows = list(csv.reader(open(path)))
     head = [h.strip() for h in rows[0]]
     data = [[float(x) for x in r[:len(head)] if x.strip()] for r in rows[1:]]
-    text = "\n".join(",".join("0" if abs(x) < NEAR_ZERO else repr(x) for x in r) for r in data)
+    limit = ROUND_OFF * abs(data[0][head.index("Z-MOMENTUM")])
+    cancels = [("MOM" in h or "ADDED" in h) for h in head]
+    text = "\n".join(",".join("0" if c and abs(x) < limit else repr(x) for x, c in zip(r, cancels)) for r in data)
     col = lambda r, name: r[head.index(name)]
     first, last = data[0], data[-1]
     total = sum(col(last, c) for c in ("INTERNAL ENERGY", "KINETIC ENERGY", "ROTATION ENERGY",

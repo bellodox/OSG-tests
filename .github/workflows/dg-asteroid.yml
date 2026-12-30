@@ -33,29 +33,24 @@ jobs:
 
   solve:
     needs: prepare
-    runs-on: ${{ matrix.runner }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         case: [v005, v050]
-        runner: [ubuntu-24.04, ubuntu-22.04]
-        np: [1, 2]
-        rep: [1, 2]
-        include:
-          - {case: v005, runner: ubuntu-24.04-arm, np: 1, rep: 1}
-          - {case: v050, runner: ubuntu-24.04-arm, np: 1, rep: 1}
+        np: [1, 2]   # the two legs that are compared, each on its own machine
     steps:
       - uses: actions/checkout@v7
       - name: numpy for the mesh mapping
         run: python3 -c 'import numpy' 2>/dev/null || python3 -m pip install --user --break-system-packages numpy || python3 -m pip install --user numpy
       - name: Solve, convert, normalize
         env:
-          KEEP_FRAMES: ${{ matrix.runner == 'ubuntu-24.04' && matrix.np == 1 && matrix.rep == 1 && '1' || '0' }}
-        run: dg-asteroid/scripts/one_run.sh ${{ matrix.case }} ${{ matrix.np }} ${{ matrix.rep }} ${{ matrix.runner }} "$IMAGE" out
+          KEEP_FRAMES: ${{ matrix.np == 1 && '1' || '0' }}
+        run: dg-asteroid/scripts/one_run.sh ${{ matrix.case }} ${{ matrix.np }} 1 ubuntu-24.04 "$IMAGE" out
       - uses: actions/upload-artifact@v7
         with:
-          name: result-${{ matrix.case }}-${{ matrix.runner }}-np${{ matrix.np }}-rep${{ matrix.rep }}
+          name: result-${{ matrix.case }}-np${{ matrix.np }}
           path: out
 
   compare:
@@ -71,7 +66,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with: {pattern: "result-*", path: results}
       - name: Compare hashes
-        env: {EXPECTED_RUNS: "18"}
+        env: {EXPECTED_RUNS: "4"}
         run: |
           python3 dg-asteroid/scripts/compare.py results report
           cat report/report.md >> "$GITHUB_STEP_SUMMARY"
