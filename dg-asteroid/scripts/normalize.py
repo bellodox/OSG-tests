@@ -1,7 +1,7 @@
 """Hash only the numbers of one run, independent of the order the solver wrote them in.
 
-The solver writes nodes and elements in an order that depends on the MPI domain count, so every
-array is sorted by NODE_ID / ELEMENT_ID before hashing. usage: normalize.py <run dir> <case> <out.json>
+Every array is sorted by NODE_ID / ELEMENT_ID before hashing (the solver's write order depends on
+the MPI domain count). Values are compared exactly. usage: normalize.py <run dir> <case> <out.json>
 """
 import csv
 import hashlib
@@ -9,10 +9,6 @@ import json
 import re
 import sys
 from pathlib import Path
-
-# Momentum and added-mass sums that cancel to zero differ only by round-off between process counts.
-# Values below this fraction of the initial impact momentum count as zero; all others are compared exactly.
-ROUND_OFF = 1e-8
 
 
 def read_vtk(path):
@@ -62,9 +58,7 @@ def time_history(path):
     rows = list(csv.reader(open(path)))
     head = [h.strip() for h in rows[0]]
     data = [[float(x) for x in r[:len(head)] if x.strip()] for r in rows[1:]]
-    limit = ROUND_OFF * abs(data[0][head.index("Z-MOMENTUM")])
-    cancels = [("MOM" in h or "ADDED" in h) for h in head]
-    text = "\n".join(",".join("0" if c and abs(x) < limit else repr(x) for x, c in zip(r, cancels)) for r in data)
+    text = "\n".join(",".join(map(repr, r)) for r in data)
     col = lambda r, name: r[head.index(name)]
     first, last = data[0], data[-1]
     total = sum(col(last, c) for c in ("INTERNAL ENERGY", "KINETIC ENERGY", "ROTATION ENERGY",

@@ -39,18 +39,18 @@ jobs:
       fail-fast: false
       matrix:
         case: [v005, v050]
-        np: [1, 2]   # the two legs that are compared, each on its own machine
+        leg: [1, 2]   # identical runs, compared with each other
     steps:
       - uses: actions/checkout@v7
       - name: numpy for the mesh mapping
         run: python3 -c 'import numpy' 2>/dev/null || python3 -m pip install --user --break-system-packages numpy || python3 -m pip install --user numpy
       - name: Solve, convert, normalize
         env:
-          KEEP_FRAMES: ${{ matrix.np == 1 && '1' || '0' }}
-        run: dg-asteroid/scripts/one_run.sh ${{ matrix.case }} ${{ matrix.np }} 1 ubuntu-24.04 "$IMAGE" out
+          KEEP_FRAMES: ${{ matrix.leg == 1 && '1' || '0' }}
+        run: dg-asteroid/scripts/one_run.sh ${{ matrix.case }} 1 ${{ matrix.leg }} ubuntu-24.04 "$IMAGE" out
       - uses: actions/upload-artifact@v7
         with:
-          name: result-${{ matrix.case }}-np${{ matrix.np }}
+          name: result-${{ matrix.case }}-leg${{ matrix.leg }}
           path: out
 
   compare:

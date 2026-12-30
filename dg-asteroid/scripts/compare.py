@@ -1,4 +1,4 @@
-"""The go/no-go: do all x86-64 runs of a case give the same numbers? usage: compare.py <results dir> <out dir>"""
+"""The go/no-go: do the two identical legs of a case give the same numbers? usage: compare.py <results dir> <out dir>"""
 import json
 import os
 import sys
