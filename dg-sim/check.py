@@ -33,7 +33,7 @@ crash = rows[rows["phase"] == 1]
 k = crash["frame"].astype(int)
 rel = np.stack([crash["rx"], crash["ry"], crash["rz"]], 1)
 r["frames_replayed"] = int(len(set(k)))
-r["replay_max_dev_m"] = round(float(np.abs(rel - (com[k] + vcm[k] * 0.001)).max()), 6) if len(k) else None
+r["replay_max_dev_m"] = round(float(np.abs(rel - com[k]).max()), 6) if len(k) else None
 r["max_nose_past_face_m"] = round(float((com[k, 2] + crash["mesh_maxz"] - nose - gap).max()), 4) if len(k) else None
 back = found(r"readback frame \d+ max_diff_m (\S+) mesh_length_m (\S+)")
 r["mesh_readback_max_diff_m"], r["mesh_length_end_m"] = (float(back[0]), float(back[1])) if back else (None, None)
@@ -74,7 +74,10 @@ r["witness_max_diff_m"] = round(float(max(diffs)), 6) if diffs else None
 status = out / "witness" / "status.json"
 r["witness_errors"] = json.loads(status.read_text()).get("errors") if status.exists() else ["no status"]
 
+log = (out / "SpaceXpanse.log").read_text(errors="replace")
+r["vessel_modules_loaded"] = "Could not load vessel module" not in log
 ok = {
+    "modules": r["vessel_modules_loaded"],
     "mesh": r["mesh_template_match"] and r["mesh_readback_max_diff_m"] is not None and r["mesh_readback_max_diff_m"] < 1e-4,
     "approach": r["approach_error_m"] is not None and r["approach_error_m"] <= speed * 0.002 + 0.002,
     "replay": r["frames_replayed"] == nf and r["replay_max_dev_m"] < 0.002,
