@@ -1,0 +1,25 @@
+{
+ "graph": {
+  "commits": 18,
+  "elements": 81
+ },
+ "head": "cad8c1444c5a9f2763bc31890d3122e1ac113e2be3d1986538e1d963002a8e68c",
+ "cases": {
+  "v005": {
+   "world_records": 400,
+   "identical_to_ledger_states": true,
+   "contact_marked": 40,
+   "legs_identical": true,
+   "activities": 4,
+   "finished": 4
+  },
+  "v050": {
+   "world_records": 402,
+   "identical_to_ledger_states": true,
+   "contact_marked": 200,
+   "legs_identical": true,
+   "activities": 4,
+   "finished": 4
+  }
+ }
+}

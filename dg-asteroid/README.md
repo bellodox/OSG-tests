@@ -29,7 +29,10 @@ Per 1 ms window: glider centre of mass and its foot point on the wall as `trajec
 
 Limits: nodal masses are area-lumped here, not read from the solver. The certificates cover the recorded
 numbers, not the solver. The bubble outcome `collided` is the recorder's attestation. The Actions provenance
-attestation does not cover these records. OSG Multi records and the Windows playback build are not included.
+attestation does not cover these records.
+
+`osg/multi.mjs` then records the same states in an OSG Multi 0.4.0-compute.15 `WorldGraph` and the two legs and
+their comparison in a `ParticipationGraph`; after a cold reopen all 802 states equal the ledger states.
 
 Source mesh: `model/deltaglider_ns.msh` from SpaceXpanse/Metaverse 3264a944, MIT (`model/LICENSE.Metaverse`).
 OpenCourant is AGPL-3.0; it is used unmodified as a container image.
