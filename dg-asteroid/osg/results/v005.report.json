@@ -1,0 +1,60 @@
+{
+ "case": "v005",
+ "legs": {
+  "frames_sha256": true,
+  "time_history_sha256": true,
+  "energy": true
+ },
+ "segments_per_entity": 199,
+ "free_flight_certified": 159,
+ "free_flight_rejected": 40,
+ "first_rejected_window_s": [
+  0.0100023,
+  0.0110067
+ ],
+ "rejection_reasons": [
+  "rocket_equation"
+ ],
+ "clear_of_face_certified": 98,
+ "first_not_clear_window_s": [
+  0.00900826,
+  0.0100023
+ ],
+ "nose_ahead_of_com_m": 11.965469018,
+ "speed_start_m_s": 5.0,
+ "com_velocity_end_m_s": [
+  -0.0001488863974100482,
+  0.00011387536738775348,
+  -1.115544630109959
+ ],
+ "kinetic_from_frames_end_J": 24692.5699206497,
+ "kinetic_solver_end_J": 24799.49,
+ "ledger_head": "0ee860fb14fab3bc6e345b088464b85e122c9550199e538381e0e12e25485635",
+ "verify": {
+  "ok": true,
+  "entries": 1055,
+  "head": "0ee860fb14fab3bc6e345b088464b85e122c9550199e538381e0e12e25485635",
+  "missing_or_corrupt_blobs": [],
+  "blobs_checked": false,
+  "telemetry": {
+   "work_units": 1056,
+   "work_limit": 5000000,
+   "elapsed_ms": 153.315,
+   "elapsed_limit_ms": 3000,
+   "counts": {
+    "ledger_entries": 1056
+   },
+   "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+  }
+ },
+ "constants": {
+  "mu": "1/1000000000",
+  "ve": "1",
+  "f_max": "1",
+  "m_empty": "11000",
+  "dt_cap": "1/500",
+  "tol_v": "1/1000",
+  "tol_p": "1/1000",
+  "delta": "1/1000000000"
+ }
+}

@@ -11,8 +11,25 @@ Question: do two identical runs on two machines give the same numbers? If yes, a
 - Hashes cover the converted numbers, sorted by node and element number, compared exactly.
 - Run: Actions, "DeltaGlider asteroid impact", or push to branch `opencourant-dg-asteroid`.
 
-Not included: OSG Compute / Multi records (the Compute.15 package is not available to the workflow),
-and the Windows simulator playback build. The mapping onto the render mesh is checked as numbers only.
+## OSG records
+
+`osg/record.py` records one case in an OSG Compute 0.4.0-compute.17 proof ledger, outside Actions (the runtime
+is not in this repository): `record.py <tools/compute-runtime> <case> <leg1 dir> <leg2 dir> <out>`.
+Results in `osg/results/` come from the identical legs of Actions run 52758749535 (ubuntu-24.04, 1 process).
+
+Per 1 ms window: glider centre of mass and its foot point on the wall as `trajectory_segment`s,
+`plausibility_step` (free flight, no gravity, tolerance 1e-3 m/s and m) and `segment_separation`
+(nose length), then an `interaction_bubble` closed `collided`. Ledger `verify` and `recheck-facts` pass.
+
+| | 5 m/s | 50 m/s |
+|---|---|---|
+| Windows | 199 | 200 |
+| Rejected as free flight (contact) | 40 (10 to 50 ms) | 200 (all) |
+| Nose reaches the wall | 9 to 10 ms window | 0 to 1 ms window |
+
+Limits: nodal masses are area-lumped here, not read from the solver. The certificates cover the recorded
+numbers, not the solver. The bubble outcome `collided` is the recorder's attestation. The Actions provenance
+attestation does not cover these records. OSG Multi records and the Windows playback build are not included.
 
 Source mesh: `model/deltaglider_ns.msh` from SpaceXpanse/Metaverse 3264a944, MIT (`model/LICENSE.Metaverse`).
 OpenCourant is AGPL-3.0; it is used unmodified as a container image.
