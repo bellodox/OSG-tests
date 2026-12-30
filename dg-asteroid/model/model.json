@@ -1,0 +1,20 @@
+{
+  "voxel_components": 1,
+  "surface_parts": 1,
+  "watertight": true,
+  "altitude_min_m": 0.0601,
+  "nodes": 8926,
+  "triangles": 17856,
+  "area_m2": 492.99,
+  "thickness_m": 0.008264,
+  "mass_kg": 11000.0,
+  "edge_min_m": 0.063,
+  "edge_median_m": 0.2595,
+  "source_mesh_sha256": "4d6509af2dcd63ed37714f7c8bb66567df41f9996fcef0e5745271690f380ea0",
+  "files": {
+    "v005/v005_0000.rad": "7f097e47b480aebaf057dd1fe547e7abe769e86489fc574acddd9613867cc58f",
+    "v005/v005_0001.rad": "00327876982fc5d7b00e27b8023c2f0af85bf4d8a001444af1a93a20a6fb5e54",
+    "v050/v050_0000.rad": "ec22e76b2639115c246658f630cc47dfc81ea6b250c957206dc44edd0c191057",
+    "v050/v050_0001.rad": "992e90782b5b43d5d1ccec14f1feb2602a2b80b84531d688d5487edb97822933"
+  }
+}
