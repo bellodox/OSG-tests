@@ -1,0 +1,25 @@
+{
+ "graph": {
+  "commits": 24,
+  "elements": 112
+ },
+ "head": "c488ad05f71a6f3829a6e9d839e4440f7c7eff8dcf6ccfd9de06b9ac29be89899",
+ "cases": {
+  "v005": {
+   "sim_records": 600,
+   "identical_to_sim_ledger": true,
+   "contact_marked": 40,
+   "states_compared_with_solver": 400,
+   "max_position_difference_m": 0.0000016874767888903142,
+   "activities": 5
+  },
+  "v050": {
+   "sim_records": 602,
+   "identical_to_sim_ledger": true,
+   "contact_marked": 200,
+   "states_compared_with_solver": 402,
+   "max_position_difference_m": 0.000015176813052083437,
+   "activities": 5
+  }
+ }
+}

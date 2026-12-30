@@ -1,0 +1,30 @@
+{
+ "case": "v005",
+ "windows": 299,
+ "approach_windows": 100,
+ "approach_certified_free_flight": 100,
+ "approach_certified_clear_of_face": 100,
+ "crash_windows": 199,
+ "crash_rejected": 40,
+ "crash_rejected_same_windows_as_solver": true,
+ "solver_rejected": 40,
+ "nose_reaches_face_window": 9,
+ "ledger_head": "f7f785c1eabb65371d99514bffe3d1813772256f362b55cac5cd4884bf6b44ed",
+ "verify": {
+  "ok": true,
+  "entries": 1655,
+  "head": "f7f785c1eabb65371d99514bffe3d1813772256f362b55cac5cd4884bf6b44ed",
+  "missing_or_corrupt_blobs": [],
+  "blobs_checked": false,
+  "telemetry": {
+   "work_units": 1656,
+   "work_limit": 5000000,
+   "elapsed_ms": 235.25,
+   "elapsed_limit_ms": 3000,
+   "counts": {
+    "ledger_entries": 1656
+   },
+   "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+  }
+ }
+}

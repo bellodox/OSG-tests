@@ -1,0 +1,30 @@
+{
+ "case": "v005",
+ "frames": 200,
+ "mesh_template_match": true,
+ "approach_error_m": 6e-06,
+ "frames_replayed": 200,
+ "replay_max_dev_m": 1e-06,
+ "max_nose_past_face_m": 0.0149,
+ "mesh_readback_max_diff_m": 0.0,
+ "mesh_length_end_m": 18.699,
+ "thrusters_disabled": 0,
+ "docks_left": 1,
+ "disabled_jets_thrust_N": 0.0,
+ "healthy_jet_thrust_N": 5000.0,
+ "flight_recorder_rows": 2,
+ "flight_parser_error": null,
+ "witness_steps": 4201,
+ "witness_max_diff_m": 1e-06,
+ "witness_errors": [],
+ "vessel_modules_loaded": true,
+ "checks": {
+  "modules": true,
+  "mesh": true,
+  "approach": true,
+  "replay": true,
+  "thrusters": true,
+  "recorder": true,
+  "witness": true
+ }
+}

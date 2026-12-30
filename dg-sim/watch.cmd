@@ -10,4 +10,4 @@ set CR_LOG=%TEMP%\crash-%CASE%
 set CR_APPROACH=6
 set CR_FRAME=0.05
 cd /d "%~1"
-SpaceXpanse.exe -s crash-%CASE% -p CrashReplay
+Modules\Server\SpaceXpanse.exe -s crash-%CASE% -p D3D9Client -p CrashReplay

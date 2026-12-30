@@ -1,0 +1,30 @@
+replay loaded 1 frames 201
+mesh template matches replay: 1 max_diff_m 0.000000
+start nose 10.6907 gap 0.050 speed 50.0000 approach_s 1.000
+recorder toggled 1
+handover simt 1.000000 position_error_m 0.000000 0.000000 0.000017
+thruster 0 pos -1.00 0.00 -7.70 max_N 160000 residual_m 0.049 plastic 0.003 damaged 0
+thruster 1 pos 1.00 0.00 -7.70 max_N 160000 residual_m 0.044 plastic 0.005 damaged 0
+thruster 2 pos -3.00 -0.24 5.60 max_N 34000 residual_m 0.751 plastic 0.012 damaged 1
+thruster 3 pos 3.00 -0.24 5.60 max_N 34000 residual_m 0.685 plastic 0.002 damaged 1
+thruster 4 pos 0.00 0.00 3.00 max_N 110000 residual_m 0.707 plastic 0.034 damaged 1
+thruster 5 pos -3.00 0.00 -4.55 max_N 36264 residual_m 0.204 plastic 0.001 damaged 0
+thruster 6 pos 3.00 0.00 -4.55 max_N 36264 residual_m 0.332 plastic 0.000 damaged 0
+thruster 7 pos 0.00 0.00 8.00 max_N 2500 residual_m 2.851 plastic 0.164 damaged 1
+thruster 8 pos 0.00 0.00 -8.00 max_N 2500 residual_m 0.025 plastic 0.000 damaged 0
+thruster 9 pos 0.00 0.00 8.00 max_N 2500 residual_m 2.851 plastic 0.164 damaged 1
+thruster 10 pos 0.00 0.00 -8.00 max_N 2500 residual_m 0.025 plastic 0.000 damaged 0
+thruster 11 pos 0.00 0.00 6.00 max_N 2500 residual_m 1.132 plastic 0.122 damaged 1
+thruster 12 pos 0.00 0.00 -6.00 max_N 2500 residual_m 0.072 plastic 0.000 damaged 0
+thruster 13 pos 0.00 0.00 6.00 max_N 2500 residual_m 1.132 plastic 0.122 damaged 1
+thruster 14 pos 0.00 0.00 -6.00 max_N 2500 residual_m 0.072 plastic 0.000 damaged 0
+thruster 15 pos 6.00 0.00 0.00 max_N 2500 residual_m 0.145 plastic 0.001 damaged 0
+thruster 16 pos -6.00 0.00 0.00 max_N 2500 residual_m 0.206 plastic 0.000 damaged 0
+thruster 17 pos -6.00 0.00 0.00 max_N 2500 residual_m 0.206 plastic 0.000 damaged 0
+thruster 18 pos 6.00 0.00 0.00 max_N 2500 residual_m 0.145 plastic 0.001 damaged 0
+thruster 19 pos 0.00 0.00 -7.00 max_N 5000 residual_m 0.035 plastic 0.000 damaged 0
+thruster 20 pos 0.00 0.00 7.00 max_N 5000 residual_m 2.292 plastic 0.143 damaged 1
+dock 0 pos 0.00 -0.49 10.08 residual_m 6.156 damaged 1
+disabled thrusters 8 docks_left 0
+readback frame 200 max_diff_m 0.000000 mesh_length_m 14.305
+end simt 4.201000
