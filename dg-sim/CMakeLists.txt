@@ -1,0 +1,13 @@
+cmake_minimum_required(VERSION 3.19)
+project(CrashReplay LANGUAGES CXX)
+# SDK_DIR: SpaceXpansesdk of the release. OSGSIM: a bellodox/OSGSim checkout (bridge + SDK helper).
+set(SDK_DIR "" CACHE PATH "release/SpaceXpansesdk")
+set(OSGSIM "" CACHE PATH "OSGSim checkout")
+add_library(CrashReplay SHARED CrashReplay.cpp "${OSGSIM}/native/src/SpaceXpansesdk.cpp")
+set_target_properties(CrashReplay PROPERTIES CXX_STANDARD 17 MSVC_RUNTIME_LIBRARY "MultiThreaded")
+target_include_directories(CrashReplay PRIVATE "${SDK_DIR}/include")
+target_compile_options(CrashReplay PRIVATE /EHsc)
+target_link_libraries(CrashReplay PRIVATE "${SDK_DIR}/lib/SpaceXpanse.lib")
+set(SPACEXPANSE_SDK_INCLUDE_DIR "${SDK_DIR}/include" CACHE PATH "" FORCE)
+set(SPACEXPANSE_CORE_IMPLIB "${SDK_DIR}/lib/SpaceXpanse.lib" CACHE FILEPATH "" FORCE)
+add_subdirectory("${OSGSIM}/native" osgsim-bridge)

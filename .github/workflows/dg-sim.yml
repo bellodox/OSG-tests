@@ -1,0 +1,76 @@
+name: DeltaGlider asteroid impact inside Metaverse Simulator
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [opencourant-dg-asteroid]
+    paths: ["dg-sim/**", ".github/workflows/dg-sim.yml"]
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  SOLVER_RUN: "52758749535"
+  SIM_URL: https://github.com/SpaceXpanse/Metaverse/releases/download/v0.1.6a/SpaceXpanse-x64.zip
+  SIM_SHA256: 1027ac596aba5c58ef11bbd64782b638735e47f9edc68db55d94783d5b0fcc12
+
+jobs:
+  simulate:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with: { repository: bellodox/OSGSim, ref: 95a186eda6b658c7ce3b4818cb2197d031326801, path: osgsim }
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - uses: actions/download-artifact@v8
+        with: { run-id: "${{ env.SOLVER_RUN }}", github-token: "${{ github.token }}", name: result-v005-ubuntu-24.04-np1-rep1, path: solver/v005 }
+      - uses: actions/download-artifact@v8
+        with: { run-id: "${{ env.SOLVER_RUN }}", github-token: "${{ github.token }}", name: result-v050-ubuntu-24.04-np1-rep1, path: solver/v050 }
+      - name: Fetch the released simulator
+        shell: pwsh
+        run: |
+          curl.exe -sSfL -o outer.zip $env:SIM_URL
+          if ((Get-FileHash outer.zip -Algorithm SHA256).Hash.ToLower() -ne $env:SIM_SHA256) { throw "release hash mismatch" }
+          Expand-Archive outer.zip outer
+          Expand-Archive outer/SpaceXpanse-x64.zip sim
+      - name: Build the replay data from the finished solver legs
+        shell: pwsh
+        run: |
+          python -m pip install -q numpy
+          New-Item -ItemType Directory -Force dg-sim/replay | Out-Null
+          foreach ($c in 'v005','v050') { python dg-sim/build_replay.py $c solver/$c sim/Meshes/DG/deltaglider_ns.msh dg-sim/replay/$c.bin; if ($LASTEXITCODE) { exit 1 } }
+      - name: Build the replay plugin and the OSGSim bridge
+        shell: pwsh
+        run: |
+          cmake -S dg-sim -B build -A x64 -DSDK_DIR="$pwd/sim/SpaceXpansesdk" -DOSGSIM="$pwd/osgsim"
+          cmake --build build --config Release
+          if ($LASTEXITCODE) { exit 1 }
+          Get-ChildItem build -Recurse -Filter *.dll | Copy-Item -Destination sim/Modules/Plugin
+      - name: Crash at 5 m/s and 50 m/s inside the simulator
+        shell: pwsh
+        run: |
+          $failed = @()
+          foreach ($c in 'v005','v050') {
+            ./dg-sim/run.ps1 -Sim sim -Case $c -OsgSim osgsim -Out out/$c
+            if (Test-Path out/$c/sim.events.txt) { Get-Content out/$c/sim.events.txt }
+            python dg-sim/check.py $c dg-sim/replay/$c.bin out/$c osgsim
+            if ($LASTEXITCODE) { $failed += $c }
+          }
+          if ($failed) { throw "checks failed: $failed" }
+      - name: Watch package for a PC with a GPU
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force watch/replay | Out-Null
+          Copy-Item dg-sim/crash.scn, dg-sim/watch.cmd watch
+          Copy-Item dg-sim/replay/*.bin watch/replay
+          Copy-Item sim/Modules/Plugin/CrashReplay.dll watch
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: sim-results, path: out }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: watch-package, path: watch }

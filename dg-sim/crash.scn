@@ -1,0 +1,36 @@
+BEGIN_DESC
+DeltaGlider GL-01 flies into an asteroid face (marked by AST-01). Needs the CrashReplay plugin.
+END_DESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.5
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship GL-01
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET GL-01
+  MODE Extern
+  POS 3.00 90.00 10.00
+  TRACKMODE TargetRelative
+  FOV 40.00
+END_CAMERA
+
+BEGIN_SHIPS
+GL-01:DeltaGlider
+  STATUS Orbiting Moon
+  RPOS 1837400 0 0
+  RVEL 0 0 1633.5
+  AROT 0 0 0
+  PRPLEVEL 0:1 1:1
+END
+AST-01:ShuttlePB
+  STATUS Orbiting Moon
+  RPOS 1837400 0 100
+  RVEL 0 0 1633.5
+  AROT 0 0 0
+END
+END_SHIPS
