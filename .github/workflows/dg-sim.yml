@@ -36,6 +36,18 @@ jobs:
           if ((Get-FileHash outer.zip -Algorithm SHA256).Hash.ToLower() -ne $env:SIM_SHA256) { throw "release hash mismatch" }
           Expand-Archive outer.zip outer
           Expand-Archive outer/SpaceXpanse-x64.zip sim
+      - name: Supply the DLLs the released binary needs but does not ship
+        shell: pwsh
+        run: |
+          # v0.1.6a x64 is a Debug build: debug C/C++ runtime plus libcurl-d.dll
+          $vs = & "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe" -latest -property installationPath
+          $crt = Get-ChildItem "$vs/VC/Redist/MSVC/*/debug_nonredist/x64/Microsoft.VC14*.DebugCRT/*.dll"
+          $ucrt = Get-ChildItem "${env:ProgramFiles(x86)}/Windows Kits/10/bin/*/x64/ucrt/ucrtbased.dll" | Select-Object -Last 1
+          & "$env:VCPKG_INSTALLATION_ROOT/vcpkg.exe" install curl:x64-windows --clean-after-build
+          if ($LASTEXITCODE) { exit 1 }
+          $curl = Get-ChildItem "$env:VCPKG_INSTALLATION_ROOT/installed/x64-windows/debug/bin/*.dll"
+          foreach ($d in 'sim', 'sim/Modules/Server') { @($crt) + @($ucrt) + @($curl) | Copy-Item -Destination $d }
+          @($crt) + @($ucrt) + @($curl) | ForEach-Object { $_.Name }
       - name: Build the replay data from the finished solver legs
         shell: pwsh
         run: |

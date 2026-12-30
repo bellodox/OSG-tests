@@ -17,7 +17,7 @@ foreach ($i in 1..100) { if (Test-Path "$Out/witness/ready") { break }; Start-Sl
 # 1 s approach + 0.2 s crash + thruster test, then free coast so the native recorder gets samples
 # SpaceXpanse_ng.exe only re-launches this binary and returns at once, so run it directly
 $p = Start-Process "$Sim/Modules/Server/SpaceXpanse.exe" -WorkingDirectory $Sim -PassThru -NoNewWindow -ArgumentList "-s crash-$Case -f 0.001 -t 4.2 -p CrashReplay -p OSGSimBridge"
-$exited = $p.WaitForExit(600000)
+$exited = $p.WaitForExit(300000)
 if (-not $exited) { $p.Kill(); Write-Output "simulator timed out" } else { Write-Output "simulator exit code $($p.ExitCode)" }
 Start-Sleep 3
 New-Item -ItemType File -Force "$Out/witness/stop" | Out-Null
