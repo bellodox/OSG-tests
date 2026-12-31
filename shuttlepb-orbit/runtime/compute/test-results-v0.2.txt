@@ -1,0 +1,74 @@
+Full regression suite (before final prediction-cache refinement)
+
+test_default_budget_large_windows_and_independent_js (test_family.ExactFamilyTests.test_default_budget_large_windows_and_independent_js) ... ok
+test_many_exact_random_and_zero (test_family.ExactFamilyTests.test_many_exact_random_and_zero) ... ok
+test_asset_corruption_rejected (test_family.FamilyTests.test_asset_corruption_rejected) ... ok
+test_conditional_minimum_probe_and_observation (test_family.FamilyTests.test_conditional_minimum_probe_and_observation) ... ok
+test_direct_cost_fallback_and_partial (test_family.FamilyTests.test_direct_cost_fallback_and_partial) ... ok
+test_extrema_only_and_strict_inputs (test_family.FamilyTests.test_extrema_only_and_strict_inputs) ... ok
+test_factorization_12_axes (test_family.FamilyTests.test_factorization_12_axes) ... ok
+test_numeric_grid_and_support_dedup (test_family.FamilyTests.test_numeric_grid_and_support_dedup) ... ok
+test_random_factorized_entangled_circuits (test_family.FamilyTests.test_random_factorized_entangled_circuits) ... ok
+test_rehashed_false_numeric_receipt (test_family.FamilyTests.test_rehashed_false_numeric_receipt) ... ok
+test_republish_cannot_hide_corrupt_asset (test_family.FamilyTests.test_republish_cannot_hide_corrupt_asset) ... ok
+test_restart_reuse_and_new_observable (test_family.FamilyTests.test_restart_reuse_and_new_observable) ... ok
+test_revision_and_automatic_lift (test_family.FamilyTests.test_revision_and_automatic_lift) ... ok
+test_stale_and_readonly_no_asset_publication (test_family.FamilyTests.test_stale_and_readonly_no_asset_publication) ... ok
+test_authenticated_mcp_transport (test_family.HTTPTests.test_authenticated_mcp_transport) ... ok
+test_random_linear_agreement (test_tools.MathematicalTests.test_random_linear_agreement) ... ok
+test_random_small_count_and_edge_cases (test_tools.MathematicalTests.test_random_small_count_and_edge_cases) ... ok
+test_refuse_unrelated_database (test_tools.MathematicalTests.test_refuse_unrelated_database) ... ok
+test_reject_empty_proof (test_tools.MathematicalTests.test_reject_empty_proof) ... ok
+test_01_tool_discovery (test_tools.ToolTests.test_01_tool_discovery) ... ok
+test_02_compute_fibonacci (test_tools.ToolTests.test_02_compute_fibonacci) ... ok
+test_03_previous_large_problem (test_tools.ToolTests.test_03_previous_large_problem) ... ok
+test_04_linear_observable (test_tools.ToolTests.test_04_linear_observable) ... ok
+test_05_transition_recurrence_dependency (test_tools.ToolTests.test_05_transition_recurrence_dependency) ... ok
+test_06_restart_and_resolve (test_tools.ToolTests.test_06_restart_and_resolve) ... ok
+test_07_batch_partial_and_resume (test_tools.ToolTests.test_07_batch_partial_and_resume) ... ok
+test_08_program_synthesis (test_tools.ToolTests.test_08_program_synthesis) ... ok
+test_09_compose_and_resolve (test_tools.ToolTests.test_09_compose_and_resolve) ... ok
+test_10_residual_reuse (test_tools.ToolTests.test_10_residual_reuse) ... ok
+test_11_proposal_correct_and_wrong (test_tools.ToolTests.test_11_proposal_correct_and_wrong) ... ok
+test_12_impossibility_not_exhaustion (test_tools.ToolTests.test_12_impossibility_not_exhaustion) ... ok
+test_13_independent_verification (test_tools.ToolTests.test_13_independent_verification) ... ok
+test_14_rehashed_wrong_answer (test_tools.ToolTests.test_14_rehashed_wrong_answer) ... ok
+test_15_rehashed_wrong_recurrence (test_tools.ToolTests.test_15_rehashed_wrong_recurrence) ... ok
+test_16_rehashed_wrong_program (test_tools.ToolTests.test_16_rehashed_wrong_program) ... ok
+test_17_missing_dependency (test_tools.ToolTests.test_17_missing_dependency) ... ok
+test_18_publication_gate_and_stale (test_tools.ToolTests.test_18_publication_gate_and_stale) ... ok
+test_19_read_only (test_tools.ToolTests.test_19_read_only) ... ok
+test_20_budget_no_publication (test_tools.ToolTests.test_20_budget_no_publication) ... ok
+test_21_revision_pinned_pagination (test_tools.ToolTests.test_21_revision_pinned_pagination) ... ok
+test_22_local_corruption (test_tools.ToolTests.test_22_local_corruption) ... ok
+test_23_strict_arguments (test_tools.ToolTests.test_23_strict_arguments) ... ok
+test_24_context_refs_untrusted (test_tools.ToolTests.test_24_context_refs_untrusted) ... ok
+test_25_old_protocol (test_tools.ToolTests.test_25_old_protocol) ... ok
+
+----------------------------------------------------------------------
+Ran 44 tests in 36.483s
+
+OK
+
+Final family regression rerun (after prediction-cache refinement)
+
+test_default_budget_large_windows_and_independent_js (test_family.ExactFamilyTests.test_default_budget_large_windows_and_independent_js) ... ok
+test_many_exact_random_and_zero (test_family.ExactFamilyTests.test_many_exact_random_and_zero) ... ok
+test_asset_corruption_rejected (test_family.FamilyTests.test_asset_corruption_rejected) ... ok
+test_conditional_minimum_probe_and_observation (test_family.FamilyTests.test_conditional_minimum_probe_and_observation) ... ok
+test_direct_cost_fallback_and_partial (test_family.FamilyTests.test_direct_cost_fallback_and_partial) ... ok
+test_extrema_only_and_strict_inputs (test_family.FamilyTests.test_extrema_only_and_strict_inputs) ... ok
+test_factorization_12_axes (test_family.FamilyTests.test_factorization_12_axes) ... ok
+test_numeric_grid_and_support_dedup (test_family.FamilyTests.test_numeric_grid_and_support_dedup) ... ok
+test_random_factorized_entangled_circuits (test_family.FamilyTests.test_random_factorized_entangled_circuits) ... ok
+test_rehashed_false_numeric_receipt (test_family.FamilyTests.test_rehashed_false_numeric_receipt) ... ok
+test_republish_cannot_hide_corrupt_asset (test_family.FamilyTests.test_republish_cannot_hide_corrupt_asset) ... ok
+test_restart_reuse_and_new_observable (test_family.FamilyTests.test_restart_reuse_and_new_observable) ... ok
+test_revision_and_automatic_lift (test_family.FamilyTests.test_revision_and_automatic_lift) ... ok
+test_stale_and_readonly_no_asset_publication (test_family.FamilyTests.test_stale_and_readonly_no_asset_publication) ... ok
+test_authenticated_mcp_transport (test_family.HTTPTests.test_authenticated_mcp_transport) ... ok
+
+----------------------------------------------------------------------
+Ran 15 tests in 13.652s
+
+OK

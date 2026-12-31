@@ -1,0 +1,7 @@
+{
+  "model": {"kind":"rotation_family","qubits":2,"axes":["theta","phi"],"gates":[{"op":"ry","target":0,"axis":"theta"},{"op":"ry","target":1,"axis":"phi"}],"masks":[1,2,3]},
+  "representation":"family_auto",
+  "expected_queries":1024,
+  "publish":true,
+  "expected_head":"ROOT"
+}

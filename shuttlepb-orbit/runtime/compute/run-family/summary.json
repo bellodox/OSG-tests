@@ -1,0 +1,780 @@
+{
+  "scope": "synthetic, local actual MCP subprocess, single BLAS thread; no quantum hardware or live LLM A/B; timing includes request/response serialization, local registry reads, mathematical execution, excludes startup, external verifier unless explicit, cloud roundtrip and LLM inference",
+  "separate_processes": [
+    7292,
+    7309
+  ],
+  "exact_recurrence": {
+    "queries": 1024,
+    "all_exact_matches": 1024,
+    "cold_default_budget": {
+      "mcp_ms": 64.0123609996408,
+      "telemetry": {
+        "work_units": 1295204,
+        "work_limit": 5000000,
+        "elapsed_ms": 50.299,
+        "elapsed_limit_ms": 3000,
+        "counts": {
+          "registry_reads": 1,
+          "record_checks": 1,
+          "prime_trial": 127,
+          "pattern_checks": 1416,
+          "suffix_checks": 6254,
+          "state_dot": 5782,
+          "state_transition": 16170,
+          "recurrence_residual": 2360,
+          "quotient_initial": 39,
+          "quotient_polynomial_products": 1183338,
+          "quotient_observable": 39936,
+          "quotient_advance": 39780
+        },
+        "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+      },
+      "plan": {
+        "method": "shared_quotient_polynomial_windows",
+        "selection_reason": "dense_ladder_cost",
+        "exact": true,
+        "windows": 4,
+        "completed_windows": 4,
+        "unique_indices": 1024,
+        "duplicates": 0,
+        "estimated_prepare_work": 413751,
+        "estimated_query_work": 849342,
+        "safe_int64": true
+      }
+    },
+    "dense_prepare": {
+      "mcp_ms": 24.67717400031688,
+      "work_units": 8526633,
+      "calls": 1,
+      "unique_observable_assignments": null,
+      "requested_observable_values": null
+    },
+    "warm_median_three": {
+      "independent": {
+        "mcp_ms": 130.89391699986663,
+        "work_units": 96274920,
+        "calls": 4,
+        "unique_observable_assignments": null,
+        "requested_observable_values": null
+      },
+      "joint": {
+        "mcp_ms": 15.85724200003824,
+        "work_units": 457728,
+        "calls": 1,
+        "unique_observable_assignments": null,
+        "requested_observable_values": null
+      }
+    },
+    "scattered": {
+      "mcp_ms": 31.924937999974645,
+      "work_units": 26791320,
+      "calls": 1,
+      "unique_observable_assignments": null,
+      "requested_observable_values": null
+    },
+    "independent_js": {
+      "verified": true,
+      "bundle_id": "f63cacd8e277f096946a7e97ae4f7de5a2c9c0a74e60dc3238713df98ece76e6",
+      "capabilities": 1,
+      "dependencies": 0,
+      "claims": 1024,
+      "checker": "independent-js-bigint-polynomial-reduction",
+      "context_refs_verified": false,
+      "estimated_checker_work": 1613796,
+      "process_ms": 86.08346700020775
+    }
+  },
+  "circuits": {
+    "variants": 48,
+    "angles_per_variant": 64,
+    "observables": 4,
+    "values": 12288,
+    "qubits": 10,
+    "gates": 125,
+    "lifted_positions": [
+      {
+        "gate": 96,
+        "axis": "edit_96"
+      },
+      {
+        "gate": 112,
+        "axis": "edit_112"
+      }
+    ],
+    "cold_lift_mcp_ms": 34.01861700012887,
+    "cold_lift_work": 11141815,
+    "revision_lift_mcp_ms": 28.544560000227648,
+    "revision_lift_work": 10879810,
+    "revision_reused_prefix_gates": 96,
+    "full_compile_publish_mcp_ms": 43.20090200008053,
+    "full_compile_work": 10880089,
+    "auto_compile_publish_mcp_ms": 37.39624099989669,
+    "auto_compile_work": 2900442,
+    "auto_plan": {
+      "method": "factorized",
+      "basis_vectors": 54,
+      "coefficient_terms_per_observable": null,
+      "full_expansion_basis_vectors": 48,
+      "component_qubits": [
+        10,
+        10,
+        10,
+        10
+      ],
+      "estimated_symbolic_work": 11428864,
+      "estimated_factorized_work": 2997248,
+      "estimated_direct_work": 264287232,
+      "symbolic_feasible": true,
+      "factorized_feasible": true,
+      "expected_queries": 3072,
+      "reused_prefix_gates": 0,
+      "checkpoint_count": 4,
+      "max_admission_sample_error": 3.608224830031759e-16,
+      "checked_samples": 4,
+      "asset_bytes_referenced": 34400
+    },
+    "full_plan": {
+      "method": "symbolic",
+      "basis_vectors": 48,
+      "coefficient_terms_per_observable": 315,
+      "full_expansion_basis_vectors": 48,
+      "component_qubits": [],
+      "estimated_symbolic_work": 11428864,
+      "estimated_factorized_work": 2997248,
+      "estimated_direct_work": 264287232,
+      "symbolic_feasible": true,
+      "factorized_feasible": true,
+      "expected_queries": 3072,
+      "reused_prefix_gates": 96,
+      "checkpoint_count": 12,
+      "max_admission_sample_error": 3.885780586188048e-16,
+      "checked_samples": 4,
+      "asset_bytes_referenced": 1042272
+    },
+    "direct": {
+      "mcp_ms": 875.1050099999702,
+      "work_units": 264243942,
+      "calls": 10,
+      "unique_observable_assignments": null,
+      "requested_observable_values": null
+    },
+    "warm_medians_three": {
+      "full_symbolic": {
+        "mcp_ms": 64.77083599975231,
+        "work_units": 174230,
+        "calls": 2,
+        "unique_observable_assignments": 1920,
+        "requested_observable_values": 12288,
+        "independent_sample_values": 96,
+        "independent_sample_max_error": 1.0547118733938987e-15,
+        "independent_check_mcp_ms": 54.059238000263576
+      },
+      "factorized": {
+        "mcp_ms": 64.18814199969347,
+        "work_units": 153520,
+        "calls": 2,
+        "unique_observable_assignments": 1920,
+        "requested_observable_values": 12288,
+        "independent_sample_values": 96,
+        "independent_sample_max_error": 8.326672684688674e-16,
+        "independent_check_mcp_ms": 61.48671699975239
+      }
+    },
+    "max_abs_error_full": 1.3322676295501878e-15,
+    "max_abs_error_factorized": 1.2490009027033011e-15,
+    "unseen_edit_pair": {
+      "mcp_ms": 5.4128500000842905,
+      "work_units": 18059,
+      "calls": 1,
+      "unique_observable_assignments": 256,
+      "requested_observable_values": 256,
+      "values": 256,
+      "direct_mcp_ms": 21.1328489999687,
+      "max_error": 4.718447854656915e-16
+    },
+    "new_observables": {
+      "mcp_ms": 10.240129999601777,
+      "work_units": 11816968,
+      "calls": 1,
+      "unique_observable_assignments": 320,
+      "requested_observable_values": 320,
+      "direct_mcp_ms": 21.575043000211735,
+      "max_error": 1.0547118733938987e-15
+    }
+  },
+  "probe_plan": {
+    "hypotheses": 48,
+    "allowed_probes": 256,
+    "minimum_fixed_probes": 2,
+    "separable_pairs": 1128,
+    "prediction_plan": {
+      "method": "factorized_observable_response",
+      "components": [
+        "retained_component",
+        "retained_component",
+        "retained_component",
+        "retained_component"
+      ],
+      "unique_observable_assignments": 1344,
+      "requested_observable_values": 12288,
+      "support_deduplication": 10944,
+      "query_terms": 85056,
+      "cache_hit": false
+    },
+    "mcp_ms": 108.27189599967824,
+    "direct_separation_margin": 0.009654768512582835,
+    "assumed_error_radius": 0.010000001,
+    "fixed_plan": [
+      {
+        "probe": 2,
+        "known_axes": {
+          "theta": 700912,
+          "phi": 5067332
+        },
+        "mask": 33,
+        "dependent_axes": [
+          "theta",
+          "phi",
+          "edit_112"
+        ],
+        "predictions": [
+          {
+            "hypothesis": 0,
+            "value": -0.15349476275744017
+          },
+          {
+            "hypothesis": 1,
+            "value": -0.19544919069957703
+          },
+          {
+            "hypothesis": 2,
+            "value": -0.11884676223629763
+          },
+          {
+            "hypothesis": 3,
+            "value": 0.029846517431145237
+          },
+          {
+            "hypothesis": 4,
+            "value": 0.16043530012614965
+          },
+          {
+            "hypothesis": 5,
+            "value": 0.19370618259688394
+          },
+          {
+            "hypothesis": 6,
+            "value": 0.10947749398840276
+          },
+          {
+            "hypothesis": 7,
+            "value": -0.0411587734284156
+          },
+          {
+            "hypothesis": 8,
+            "value": -0.15349476275744017
+          },
+          {
+            "hypothesis": 9,
+            "value": -0.19544919069957703
+          },
+          {
+            "hypothesis": 10,
+            "value": -0.11884676223629763
+          },
+          {
+            "hypothesis": 11,
+            "value": 0.029846517431145237
+          },
+          {
+            "hypothesis": 12,
+            "value": 0.16043530012614965
+          },
+          {
+            "hypothesis": 13,
+            "value": 0.19370618259688394
+          },
+          {
+            "hypothesis": 14,
+            "value": 0.10947749398840276
+          },
+          {
+            "hypothesis": 15,
+            "value": -0.0411587734284156
+          },
+          {
+            "hypothesis": 16,
+            "value": -0.15349476275744017
+          },
+          {
+            "hypothesis": 17,
+            "value": -0.19544919069957703
+          },
+          {
+            "hypothesis": 18,
+            "value": -0.11884676223629763
+          },
+          {
+            "hypothesis": 19,
+            "value": 0.029846517431145237
+          },
+          {
+            "hypothesis": 20,
+            "value": 0.16043530012614965
+          },
+          {
+            "hypothesis": 21,
+            "value": 0.19370618259688394
+          },
+          {
+            "hypothesis": 22,
+            "value": 0.10947749398840276
+          },
+          {
+            "hypothesis": 23,
+            "value": -0.0411587734284156
+          },
+          {
+            "hypothesis": 24,
+            "value": -0.15349476275744017
+          },
+          {
+            "hypothesis": 25,
+            "value": -0.19544919069957703
+          },
+          {
+            "hypothesis": 26,
+            "value": -0.11884676223629763
+          },
+          {
+            "hypothesis": 27,
+            "value": 0.029846517431145237
+          },
+          {
+            "hypothesis": 28,
+            "value": 0.16043530012614965
+          },
+          {
+            "hypothesis": 29,
+            "value": 0.19370618259688394
+          },
+          {
+            "hypothesis": 30,
+            "value": 0.10947749398840276
+          },
+          {
+            "hypothesis": 31,
+            "value": -0.0411587734284156
+          },
+          {
+            "hypothesis": 32,
+            "value": -0.15349476275744017
+          },
+          {
+            "hypothesis": 33,
+            "value": -0.19544919069957703
+          },
+          {
+            "hypothesis": 34,
+            "value": -0.11884676223629763
+          },
+          {
+            "hypothesis": 35,
+            "value": 0.029846517431145237
+          },
+          {
+            "hypothesis": 36,
+            "value": 0.16043530012614965
+          },
+          {
+            "hypothesis": 37,
+            "value": 0.19370618259688394
+          },
+          {
+            "hypothesis": 38,
+            "value": 0.10947749398840276
+          },
+          {
+            "hypothesis": 39,
+            "value": -0.0411587734284156
+          },
+          {
+            "hypothesis": 40,
+            "value": -0.15349476275744017
+          },
+          {
+            "hypothesis": 41,
+            "value": -0.19544919069957703
+          },
+          {
+            "hypothesis": 42,
+            "value": -0.11884676223629763
+          },
+          {
+            "hypothesis": 43,
+            "value": 0.029846517431145237
+          },
+          {
+            "hypothesis": 44,
+            "value": 0.16043530012614965
+          },
+          {
+            "hypothesis": 45,
+            "value": 0.19370618259688394
+          },
+          {
+            "hypothesis": 46,
+            "value": 0.10947749398840276
+          },
+          {
+            "hypothesis": 47,
+            "value": -0.0411587734284156
+          }
+        ]
+      },
+      {
+        "probe": 7,
+        "known_axes": {
+          "theta": 4488038,
+          "phi": -1415234
+        },
+        "mask": 132,
+        "dependent_axes": [
+          "theta",
+          "phi",
+          "edit_96"
+        ],
+        "predictions": [
+          {
+            "hypothesis": 0,
+            "value": -0.21523711842911822
+          },
+          {
+            "hypothesis": 1,
+            "value": -0.21523711842911822
+          },
+          {
+            "hypothesis": 2,
+            "value": -0.21523711842911822
+          },
+          {
+            "hypothesis": 3,
+            "value": -0.21523711842911822
+          },
+          {
+            "hypothesis": 4,
+            "value": -0.21523711842911822
+          },
+          {
+            "hypothesis": 5,
+            "value": -0.21523711842911822
+          },
+          {
+            "hypothesis": 6,
+            "value": -0.21523711842911822
+          },
+          {
+            "hypothesis": 7,
+            "value": -0.21523711842911822
+          },
+          {
+            "hypothesis": 8,
+            "value": -0.15518642242166697
+          },
+          {
+            "hypothesis": 9,
+            "value": -0.15518642242166697
+          },
+          {
+            "hypothesis": 10,
+            "value": -0.15518642242166697
+          },
+          {
+            "hypothesis": 11,
+            "value": -0.15518642242166697
+          },
+          {
+            "hypothesis": 12,
+            "value": -0.15518642242166697
+          },
+          {
+            "hypothesis": 13,
+            "value": -0.15518642242166697
+          },
+          {
+            "hypothesis": 14,
+            "value": -0.15518642242166697
+          },
+          {
+            "hypothesis": 15,
+            "value": -0.15518642242166697
+          },
+          {
+            "hypothesis": 16,
+            "value": -0.031341857115012764
+          },
+          {
+            "hypothesis": 17,
+            "value": -0.031341857115012764
+          },
+          {
+            "hypothesis": 18,
+            "value": -0.031341857115012764
+          },
+          {
+            "hypothesis": 19,
+            "value": -0.031341857115012764
+          },
+          {
+            "hypothesis": 20,
+            "value": -0.031341857115012764
+          },
+          {
+            "hypothesis": 21,
+            "value": -0.031341857115012764
+          },
+          {
+            "hypothesis": 22,
+            "value": -0.031341857115012764
+          },
+          {
+            "hypothesis": 23,
+            "value": -0.031341857115012764
+          },
+          {
+            "hypothesis": 24,
+            "value": 0.042434455286381415
+          },
+          {
+            "hypothesis": 25,
+            "value": 0.042434455286381415
+          },
+          {
+            "hypothesis": 26,
+            "value": 0.042434455286381415
+          },
+          {
+            "hypothesis": 27,
+            "value": 0.042434455286381415
+          },
+          {
+            "hypothesis": 28,
+            "value": 0.042434455286381415
+          },
+          {
+            "hypothesis": 29,
+            "value": 0.042434455286381415
+          },
+          {
+            "hypothesis": 30,
+            "value": 0.042434455286381415
+          },
+          {
+            "hypothesis": 31,
+            "value": 0.042434455286381415
+          },
+          {
+            "hypothesis": 32,
+            "value": -0.0016870866024298117
+          },
+          {
+            "hypothesis": 33,
+            "value": -0.0016870866024298117
+          },
+          {
+            "hypothesis": 34,
+            "value": -0.0016870866024298117
+          },
+          {
+            "hypothesis": 35,
+            "value": -0.0016870866024298117
+          },
+          {
+            "hypothesis": 36,
+            "value": -0.0016870866024298117
+          },
+          {
+            "hypothesis": 37,
+            "value": -0.0016870866024298117
+          },
+          {
+            "hypothesis": 38,
+            "value": -0.0016870866024298117
+          },
+          {
+            "hypothesis": 39,
+            "value": -0.0016870866024298117
+          },
+          {
+            "hypothesis": 40,
+            "value": -0.1231413406457888
+          },
+          {
+            "hypothesis": 41,
+            "value": -0.1231413406457888
+          },
+          {
+            "hypothesis": 42,
+            "value": -0.1231413406457888
+          },
+          {
+            "hypothesis": 43,
+            "value": -0.1231413406457888
+          },
+          {
+            "hypothesis": 44,
+            "value": -0.1231413406457888
+          },
+          {
+            "hypothesis": 45,
+            "value": -0.1231413406457888
+          },
+          {
+            "hypothesis": 46,
+            "value": -0.1231413406457888
+          },
+          {
+            "hypothesis": 47,
+            "value": -0.1231413406457888
+          }
+        ]
+      }
+    ],
+    "continuation_target": 37,
+    "continuation_probes": 2,
+    "continuation_calls": [
+      {
+        "mcp_ms": 4.394778000005317,
+        "work_units": 3957,
+        "prediction_plan": {
+          "method": "retained_probe_predictions",
+          "cache_hit": true,
+          "requested_observable_values": 12288,
+          "reused_prediction_values": 12288,
+          "unique_observable_assignments": 0,
+          "query_terms": 0
+        }
+      },
+      {
+        "mcp_ms": 2.3117660002753837,
+        "work_units": 132,
+        "prediction_plan": {
+          "method": "retained_probe_predictions",
+          "cache_hit": true,
+          "requested_observable_values": 12288,
+          "reused_prediction_values": 12288,
+          "unique_observable_assignments": 0,
+          "query_terms": 0
+        }
+      }
+    ],
+    "remaining": [
+      37
+    ]
+  },
+  "12_axis": {
+    "points": 1024,
+    "values": 12288,
+    "compile_mcp_ms": 49.285373000202526,
+    "compile_work": 393570,
+    "plan": {
+      "method": "factorized",
+      "basis_vectors": 24,
+      "coefficient_terms_per_observable": null,
+      "full_expansion_basis_vectors": 4096,
+      "component_qubits": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "estimated_symbolic_work": 824650530816,
+      "estimated_factorized_work": 36984,
+      "estimated_direct_work": 100663296,
+      "symbolic_feasible": false,
+      "factorized_feasible": true,
+      "expected_queries": 1024,
+      "reused_prefix_gates": 0,
+      "checkpoint_count": 1,
+      "max_admission_sample_error": 3.9968028886505635e-15,
+      "checked_samples": 4,
+      "asset_bytes_referenced": 33056
+    },
+    "grid_mcp_ms": 38.299563999771635,
+    "grid_work": 12381,
+    "grid_plan": {
+      "method": "factorized_observable_response",
+      "components": [
+        "retained_component",
+        "retained_component",
+        "retained_component",
+        "retained_component",
+        "retained_component",
+        "retained_component",
+        "retained_component",
+        "retained_component",
+        "retained_component",
+        "retained_component",
+        "retained_component",
+        "retained_component"
+      ],
+      "unique_observable_assignments": 22,
+      "requested_observable_values": 12288,
+      "support_deduplication": 12266,
+      "query_terms": 66
+    },
+    "extrema_only": {
+      "mcp_ms": 21.14079100010713,
+      "full_result_bytes": 233543,
+      "extrema_result_bytes": 3418
+    },
+    "direct": {
+      "mcp_ms": 876.8019650001406,
+      "work_units": 100663356,
+      "calls": 4,
+      "unique_observable_assignments": null,
+      "requested_observable_values": null
+    },
+    "max_abs_error_analytic": 1.1102230246251565e-16,
+    "max_abs_error_direct": 8.881784197001252e-15
+  },
+  "fallback_control": {
+    "method": "direct",
+    "basis_vectors": 0,
+    "coefficient_terms_per_observable": null,
+    "full_expansion_basis_vectors": 1024,
+    "component_qubits": [],
+    "estimated_symbolic_work": 1091784832,
+    "estimated_factorized_work": 1091784832,
+    "estimated_direct_work": 2621440,
+    "symbolic_feasible": false,
+    "factorized_feasible": false,
+    "expected_queries": 128,
+    "reused_prefix_gates": 0,
+    "checkpoint_count": 1,
+    "max_admission_sample_error": 1.3877787807814457e-16,
+    "checked_samples": 4,
+    "asset_bytes_referenced": 8192
+  },
+  "audit": {
+    "ok": true,
+    "verified": true,
+    "head": "b1095e6dceae5be0a21af8a65eb988cba5d413b4033a76b9763fb665ce3ba6dd",
+    "capabilities": 6,
+    "dependencies": 1,
+    "exact_capabilities": 1,
+    "numeric_families": 5,
+    "numeric_verification": "manifest_and_asset_integrity_only",
+    "verification": "local_revision_integrity_exact_semantics_and_numeric_asset_hashes"
+  },
+  "mcp_calls": 66
+}

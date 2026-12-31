@@ -1,0 +1,2491 @@
+[
+  {
+    "label": "recurrence_compile",
+    "tool": "osg_transform",
+    "mcp_ms": 8.80610100011836,
+    "request_bytes": 278,
+    "result_bytes": 1643,
+    "status": "verified",
+    "ok": true,
+    "telemetry": {
+      "work_units": 104237,
+      "work_limit": 5000000,
+      "elapsed_ms": 8.504,
+      "elapsed_limit_ms": 3000,
+      "counts": {
+        "prime_trial": 381,
+        "pattern_checks": 4248,
+        "suffix_checks": 18762,
+        "state_dot": 18526,
+        "state_transition": 51810,
+        "bm_discrepancy": 3199,
+        "bm_update": 2588,
+        "record_checks": 2,
+        "recurrence_residual": 4720,
+        "publication": 1
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": null,
+    "resolved": null,
+    "plan": null
+  },
+  {
+    "label": "default_budget_cold_1024",
+    "tool": "osg_explore",
+    "mcp_ms": 64.0123609996408,
+    "request_bytes": 56416,
+    "result_bytes": 173693,
+    "status": "verified",
+    "ok": true,
+    "telemetry": {
+      "work_units": 1295204,
+      "work_limit": 5000000,
+      "elapsed_ms": 50.299,
+      "elapsed_limit_ms": 3000,
+      "counts": {
+        "registry_reads": 1,
+        "record_checks": 1,
+        "prime_trial": 127,
+        "pattern_checks": 1416,
+        "suffix_checks": 6254,
+        "state_dot": 5782,
+        "state_transition": 16170,
+        "recurrence_residual": 2360,
+        "quotient_initial": 39,
+        "quotient_polynomial_products": 1183338,
+        "quotient_observable": 39936,
+        "quotient_advance": 39780
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": true,
+    "resolved": 1024,
+    "plan": {
+      "method": "shared_quotient_polynomial_windows",
+      "selection_reason": "dense_ladder_cost",
+      "exact": true,
+      "windows": 4,
+      "completed_windows": 4,
+      "unique_indices": 1024,
+      "duplicates": 0,
+      "estimated_prepare_work": 413751,
+      "estimated_query_work": 849342,
+      "safe_int64": true
+    }
+  },
+  {
+    "label": "dense_ladder_prepare",
+    "tool": "osg_explore",
+    "mcp_ms": 24.67717400031688,
+    "request_bytes": 56492,
+    "result_bytes": 173707,
+    "status": "verified",
+    "ok": true,
+    "telemetry": {
+      "work_units": 8526633,
+      "work_limit": 30000000,
+      "elapsed_ms": 16.65,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 1,
+        "record_checks": 1,
+        "prime_trial": 127,
+        "pattern_checks": 1416,
+        "suffix_checks": 6254,
+        "state_dot": 5782,
+        "state_transition": 16170,
+        "recurrence_residual": 2360,
+        "ladder_initial": 1521,
+        "ladder_madd": 8067384,
+        "seed_madd": 384813,
+        "result_lookup": 1024,
+        "recurrence_advance": 39780
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": true,
+    "resolved": 1024,
+    "plan": {
+      "method": "shared_recurrence_windows",
+      "unique_indices": 1024,
+      "duplicates": 0,
+      "windows": 4,
+      "completed_windows": 4,
+      "ladder_bits": 137,
+      "ladder_cached_before": 0,
+      "estimated_prepare_work": 8068905,
+      "estimated_query_work": 425617,
+      "estimated_independent_work": 96146476,
+      "exact": true
+    }
+  },
+  {
+    "label": "recurrence_independent_0",
+    "tool": "osg_explore",
+    "mcp_ms": 38.40822799975285,
+    "request_bytes": 56498,
+    "result_bytes": 55325,
+    "status": "partial",
+    "ok": true,
+    "telemetry": {
+      "work_units": 29961147,
+      "work_limit": 30000000,
+      "elapsed_ms": 33.262,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 1,
+        "record_checks": 1,
+        "prime_trial": 127,
+        "pattern_checks": 1416,
+        "suffix_checks": 6254,
+        "state_dot": 5782,
+        "state_transition": 16170,
+        "recurrence_residual": 2360,
+        "seed_madd": 29928717,
+        "result_lookup": 319
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": false,
+    "resolved": 319,
+    "plan": {
+      "method": "cached_independent",
+      "unique_indices": 319,
+      "duplicates": 705,
+      "windows": 319,
+      "completed_windows": 319,
+      "ladder_bits": 137,
+      "ladder_cached_before": 137,
+      "estimated_prepare_work": 0,
+      "estimated_query_work": 29929036,
+      "estimated_independent_work": 29929036,
+      "exact": true
+    }
+  },
+  {
+    "label": "recurrence_independent_0",
+    "tool": "osg_explore",
+    "mcp_ms": 41.120898999906785,
+    "request_bytes": 56581,
+    "result_bytes": 55320,
+    "status": "partial",
+    "ok": true,
+    "telemetry": {
+      "work_units": 29910954,
+      "work_limit": 30000000,
+      "elapsed_ms": 36.08,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 1,
+        "record_checks": 1,
+        "prime_trial": 127,
+        "pattern_checks": 1416,
+        "suffix_checks": 6254,
+        "state_dot": 5782,
+        "state_transition": 16170,
+        "recurrence_residual": 2360,
+        "seed_madd": 29878524,
+        "result_lookup": 319
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": false,
+    "resolved": 319,
+    "plan": {
+      "method": "cached_independent",
+      "unique_indices": 319,
+      "duplicates": 386,
+      "windows": 319,
+      "completed_windows": 319,
+      "ladder_bits": 137,
+      "ladder_cached_before": 137,
+      "estimated_prepare_work": 0,
+      "estimated_query_work": 29878843,
+      "estimated_independent_work": 29878843,
+      "exact": true
+    }
+  },
+  {
+    "label": "recurrence_independent_0",
+    "tool": "osg_explore",
+    "mcp_ms": 36.03871600034836,
+    "request_bytes": 56581,
+    "result_bytes": 55137,
+    "status": "partial",
+    "ok": true,
+    "telemetry": {
+      "work_units": 29965709,
+      "work_limit": 30000000,
+      "elapsed_ms": 30.992,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 1,
+        "record_checks": 1,
+        "prime_trial": 127,
+        "pattern_checks": 1416,
+        "suffix_checks": 6254,
+        "state_dot": 5782,
+        "state_transition": 16170,
+        "recurrence_residual": 2360,
+        "seed_madd": 29933280,
+        "result_lookup": 318
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": false,
+    "resolved": 318,
+    "plan": {
+      "method": "cached_independent",
+      "unique_indices": 318,
+      "duplicates": 68,
+      "windows": 318,
+      "completed_windows": 318,
+      "ladder_bits": 137,
+      "ladder_cached_before": 137,
+      "estimated_prepare_work": 0,
+      "estimated_query_work": 29933598,
+      "estimated_independent_work": 29933598,
+      "exact": true
+    }
+  },
+  {
+    "label": "recurrence_independent_0",
+    "tool": "osg_explore",
+    "mcp_ms": 13.672347000010632,
+    "request_bytes": 56581,
+    "result_bytes": 13180,
+    "status": "verified",
+    "ok": true,
+    "telemetry": {
+      "work_units": 6437110,
+      "work_limit": 30000000,
+      "elapsed_ms": 9.777,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 1,
+        "record_checks": 1,
+        "prime_trial": 127,
+        "pattern_checks": 1416,
+        "suffix_checks": 6254,
+        "state_dot": 5782,
+        "state_transition": 16170,
+        "recurrence_residual": 2360,
+        "seed_madd": 6404931,
+        "result_lookup": 68
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": true,
+    "resolved": 68,
+    "plan": {
+      "method": "cached_independent",
+      "unique_indices": 68,
+      "duplicates": 0,
+      "windows": 68,
+      "completed_windows": 68,
+      "ladder_bits": 137,
+      "ladder_cached_before": 137,
+      "estimated_prepare_work": 0,
+      "estimated_query_work": 6404999,
+      "estimated_independent_work": 6404999,
+      "exact": true
+    }
+  },
+  {
+    "label": "recurrence_independent_1",
+    "tool": "osg_explore",
+    "mcp_ms": 36.2411040000552,
+    "request_bytes": 56498,
+    "result_bytes": 55325,
+    "status": "partial",
+    "ok": true,
+    "telemetry": {
+      "work_units": 29961147,
+      "work_limit": 30000000,
+      "elapsed_ms": 31.699,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 1,
+        "record_checks": 1,
+        "prime_trial": 127,
+        "pattern_checks": 1416,
+        "suffix_checks": 6254,
+        "state_dot": 5782,
+        "state_transition": 16170,
+        "recurrence_residual": 2360,
+        "seed_madd": 29928717,
+        "result_lookup": 319
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": false,
+    "resolved": 319,
+    "plan": {
+      "method": "cached_independent",
+      "unique_indices": 319,
+      "duplicates": 705,
+      "windows": 319,
+      "completed_windows": 319,
+      "ladder_bits": 137,
+      "ladder_cached_before": 137,
+      "estimated_prepare_work": 0,
+      "estimated_query_work": 29929036,
+      "estimated_independent_work": 29929036,
+      "exact": true
+    }
+  },
+  {
+    "label": "recurrence_independent_1",
+    "tool": "osg_explore",
+    "mcp_ms": 41.70196399991255,
+    "request_bytes": 56581,
+    "result_bytes": 55321,
+    "status": "partial",
+    "ok": true,
+    "telemetry": {
+      "work_units": 29910954,
+      "work_limit": 30000000,
+      "elapsed_ms": 36.914,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 1,
+        "record_checks": 1,
+        "prime_trial": 127,
+        "pattern_checks": 1416,
+        "suffix_checks": 6254,
+        "state_dot": 5782,
+        "state_transition": 16170,
+        "recurrence_residual": 2360,
+        "seed_madd": 29878524,
+        "result_lookup": 319
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": false,
+    "resolved": 319,
+    "plan": {
+      "method": "cached_independent",
+      "unique_indices": 319,
+      "duplicates": 386,
+      "windows": 319,
+      "completed_windows": 319,
+      "ladder_bits": 137,
+      "ladder_cached_before": 137,
+      "estimated_prepare_work": 0,
+      "estimated_query_work": 29878843,
+      "estimated_independent_work": 29878843,
+      "exact": true
+    }
+  },
+  {
+    "label": "recurrence_independent_1",
+    "tool": "osg_explore",
+    "mcp_ms": 51.715166000121826,
+    "request_bytes": 56581,
+    "result_bytes": 55135,
+    "status": "partial",
+    "ok": true,
+    "telemetry": {
+      "work_units": 29965709,
+      "work_limit": 30000000,
+      "elapsed_ms": 41.5,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 1,
+        "record_checks": 1,
+        "prime_trial": 127,
+        "pattern_checks": 1416,
+        "suffix_checks": 6254,
+        "state_dot": 5782,
+        "state_transition": 16170,
+        "recurrence_residual": 2360,
+        "seed_madd": 29933280,
+        "result_lookup": 318
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": false,
+    "resolved": 318,
+    "plan": {
+      "method": "cached_independent",
+      "unique_indices": 318,
+      "duplicates": 68,
+      "windows": 318,
+      "completed_windows": 318,
+      "ladder_bits": 137,
+      "ladder_cached_before": 137,
+      "estimated_prepare_work": 0,
+      "estimated_query_work": 29933598,
+      "estimated_independent_work": 29933598,
+      "exact": true
+    }
+  },
+  {
+    "label": "recurrence_independent_1",
+    "tool": "osg_explore",
+    "mcp_ms": 16.20453199984695,
+    "request_bytes": 56581,
+    "result_bytes": 13181,
+    "status": "verified",
+    "ok": true,
+    "telemetry": {
+      "work_units": 6437110,
+      "work_limit": 30000000,
+      "elapsed_ms": 11.921,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 1,
+        "record_checks": 1,
+        "prime_trial": 127,
+        "pattern_checks": 1416,
+        "suffix_checks": 6254,
+        "state_dot": 5782,
+        "state_transition": 16170,
+        "recurrence_residual": 2360,
+        "seed_madd": 6404931,
+        "result_lookup": 68
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": true,
+    "resolved": 68,
+    "plan": {
+      "method": "cached_independent",
+      "unique_indices": 68,
+      "duplicates": 0,
+      "windows": 68,
+      "completed_windows": 68,
+      "ladder_bits": 137,
+      "ladder_cached_before": 137,
+      "estimated_prepare_work": 0,
+      "estimated_query_work": 6404999,
+      "estimated_independent_work": 6404999,
+      "exact": true
+    }
+  },
+  {
+    "label": "recurrence_independent_2",
+    "tool": "osg_explore",
+    "mcp_ms": 38.87303999999858,
+    "request_bytes": 56498,
+    "result_bytes": 55323,
+    "status": "partial",
+    "ok": true,
+    "telemetry": {
+      "work_units": 29961147,
+      "work_limit": 30000000,
+      "elapsed_ms": 33.9,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 1,
+        "record_checks": 1,
+        "prime_trial": 127,
+        "pattern_checks": 1416,
+        "suffix_checks": 6254,
+        "state_dot": 5782,
+        "state_transition": 16170,
+        "recurrence_residual": 2360,
+        "seed_madd": 29928717,
+        "result_lookup": 319
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": false,
+    "resolved": 319,
+    "plan": {
+      "method": "cached_independent",
+      "unique_indices": 319,
+      "duplicates": 705,
+      "windows": 319,
+      "completed_windows": 319,
+      "ladder_bits": 137,
+      "ladder_cached_before": 137,
+      "estimated_prepare_work": 0,
+      "estimated_query_work": 29929036,
+      "estimated_independent_work": 29929036,
+      "exact": true
+    }
+  },
+  {
+    "label": "recurrence_independent_2",
+    "tool": "osg_explore",
+    "mcp_ms": 38.497000000006665,
+    "request_bytes": 56581,
+    "result_bytes": 55321,
+    "status": "partial",
+    "ok": true,
+    "telemetry": {
+      "work_units": 29910954,
+      "work_limit": 30000000,
+      "elapsed_ms": 33.412,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 1,
+        "record_checks": 1,
+        "prime_trial": 127,
+        "pattern_checks": 1416,
+        "suffix_checks": 6254,
+        "state_dot": 5782,
+        "state_transition": 16170,
+        "recurrence_residual": 2360,
+        "seed_madd": 29878524,
+        "result_lookup": 319
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": false,
+    "resolved": 319,
+    "plan": {
+      "method": "cached_independent",
+      "unique_indices": 319,
+      "duplicates": 386,
+      "windows": 319,
+      "completed_windows": 319,
+      "ladder_bits": 137,
+      "ladder_cached_before": 137,
+      "estimated_prepare_work": 0,
+      "estimated_query_work": 29878843,
+      "estimated_independent_work": 29878843,
+      "exact": true
+    }
+  },
+  {
+    "label": "recurrence_independent_2",
+    "tool": "osg_explore",
+    "mcp_ms": 40.567384000041784,
+    "request_bytes": 56581,
+    "result_bytes": 55137,
+    "status": "partial",
+    "ok": true,
+    "telemetry": {
+      "work_units": 29965709,
+      "work_limit": 30000000,
+      "elapsed_ms": 32.993,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 1,
+        "record_checks": 1,
+        "prime_trial": 127,
+        "pattern_checks": 1416,
+        "suffix_checks": 6254,
+        "state_dot": 5782,
+        "state_transition": 16170,
+        "recurrence_residual": 2360,
+        "seed_madd": 29933280,
+        "result_lookup": 318
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": false,
+    "resolved": 318,
+    "plan": {
+      "method": "cached_independent",
+      "unique_indices": 318,
+      "duplicates": 68,
+      "windows": 318,
+      "completed_windows": 318,
+      "ladder_bits": 137,
+      "ladder_cached_before": 137,
+      "estimated_prepare_work": 0,
+      "estimated_query_work": 29933598,
+      "estimated_independent_work": 29933598,
+      "exact": true
+    }
+  },
+  {
+    "label": "recurrence_independent_2",
+    "tool": "osg_explore",
+    "mcp_ms": 12.956492999819602,
+    "request_bytes": 56581,
+    "result_bytes": 13180,
+    "status": "verified",
+    "ok": true,
+    "telemetry": {
+      "work_units": 6437110,
+      "work_limit": 30000000,
+      "elapsed_ms": 9.173,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 1,
+        "record_checks": 1,
+        "prime_trial": 127,
+        "pattern_checks": 1416,
+        "suffix_checks": 6254,
+        "state_dot": 5782,
+        "state_transition": 16170,
+        "recurrence_residual": 2360,
+        "seed_madd": 6404931,
+        "result_lookup": 68
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": true,
+    "resolved": 68,
+    "plan": {
+      "method": "cached_independent",
+      "unique_indices": 68,
+      "duplicates": 0,
+      "windows": 68,
+      "completed_windows": 68,
+      "ladder_bits": 137,
+      "ladder_cached_before": 137,
+      "estimated_prepare_work": 0,
+      "estimated_query_work": 6404999,
+      "estimated_independent_work": 6404999,
+      "exact": true
+    }
+  },
+  {
+    "label": "recurrence_joint_0",
+    "tool": "osg_explore",
+    "mcp_ms": 77.04895400001988,
+    "request_bytes": 56492,
+    "result_bytes": 173658,
+    "status": "verified",
+    "ok": true,
+    "telemetry": {
+      "work_units": 457728,
+      "work_limit": 30000000,
+      "elapsed_ms": 8.485,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 1,
+        "record_checks": 1,
+        "prime_trial": 127,
+        "pattern_checks": 1416,
+        "suffix_checks": 6254,
+        "state_dot": 5782,
+        "state_transition": 16170,
+        "recurrence_residual": 2360,
+        "seed_madd": 384813,
+        "result_lookup": 1024,
+        "recurrence_advance": 39780
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": true,
+    "resolved": 1024,
+    "plan": {
+      "method": "shared_recurrence_windows",
+      "unique_indices": 1024,
+      "duplicates": 0,
+      "windows": 4,
+      "completed_windows": 4,
+      "ladder_bits": 137,
+      "ladder_cached_before": 137,
+      "estimated_prepare_work": 0,
+      "estimated_query_work": 425617,
+      "estimated_independent_work": 96146476,
+      "exact": true
+    }
+  },
+  {
+    "label": "recurrence_joint_1",
+    "tool": "osg_explore",
+    "mcp_ms": 15.85724200003824,
+    "request_bytes": 56492,
+    "result_bytes": 173657,
+    "status": "verified",
+    "ok": true,
+    "telemetry": {
+      "work_units": 457728,
+      "work_limit": 30000000,
+      "elapsed_ms": 8.56,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 1,
+        "record_checks": 1,
+        "prime_trial": 127,
+        "pattern_checks": 1416,
+        "suffix_checks": 6254,
+        "state_dot": 5782,
+        "state_transition": 16170,
+        "recurrence_residual": 2360,
+        "seed_madd": 384813,
+        "result_lookup": 1024,
+        "recurrence_advance": 39780
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": true,
+    "resolved": 1024,
+    "plan": {
+      "method": "shared_recurrence_windows",
+      "unique_indices": 1024,
+      "duplicates": 0,
+      "windows": 4,
+      "completed_windows": 4,
+      "ladder_bits": 137,
+      "ladder_cached_before": 137,
+      "estimated_prepare_work": 0,
+      "estimated_query_work": 425617,
+      "estimated_independent_work": 96146476,
+      "exact": true
+    }
+  },
+  {
+    "label": "recurrence_joint_2",
+    "tool": "osg_explore",
+    "mcp_ms": 15.55959500001336,
+    "request_bytes": 56492,
+    "result_bytes": 173658,
+    "status": "verified",
+    "ok": true,
+    "telemetry": {
+      "work_units": 457728,
+      "work_limit": 30000000,
+      "elapsed_ms": 8.462,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 1,
+        "record_checks": 1,
+        "prime_trial": 127,
+        "pattern_checks": 1416,
+        "suffix_checks": 6254,
+        "state_dot": 5782,
+        "state_transition": 16170,
+        "recurrence_residual": 2360,
+        "seed_madd": 384813,
+        "result_lookup": 1024,
+        "recurrence_advance": 39780
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": true,
+    "resolved": 1024,
+    "plan": {
+      "method": "shared_recurrence_windows",
+      "unique_indices": 1024,
+      "duplicates": 0,
+      "windows": 4,
+      "completed_windows": 4,
+      "ladder_bits": 137,
+      "ladder_cached_before": 137,
+      "estimated_prepare_work": 0,
+      "estimated_query_work": 425617,
+      "estimated_independent_work": 96146476,
+      "exact": true
+    }
+  },
+  {
+    "label": "scattered_auto",
+    "tool": "osg_explore",
+    "mcp_ms": 31.924937999974645,
+    "request_bytes": 14251,
+    "result_bytes": 44751,
+    "status": "verified",
+    "ok": true,
+    "telemetry": {
+      "work_units": 26791320,
+      "work_limit": 30000000,
+      "elapsed_ms": 29.615,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 1,
+        "record_checks": 1,
+        "prime_trial": 127,
+        "pattern_checks": 1416,
+        "suffix_checks": 6254,
+        "state_dot": 5782,
+        "state_transition": 16170,
+        "recurrence_residual": 2360,
+        "seed_madd": 26758953,
+        "result_lookup": 256
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": true,
+    "resolved": 256,
+    "plan": {
+      "method": "cached_independent",
+      "unique_indices": 256,
+      "duplicates": 0,
+      "windows": 256,
+      "completed_windows": 256,
+      "ladder_bits": 137,
+      "ladder_cached_before": 137,
+      "estimated_prepare_work": 0,
+      "estimated_query_work": 26759209,
+      "estimated_independent_work": 26759209,
+      "exact": true
+    }
+  },
+  {
+    "label": "base_compile",
+    "tool": "osg_transform",
+    "mcp_ms": 38.19917400005579,
+    "request_bytes": 5419,
+    "result_bytes": 10026,
+    "status": "numerically_checked",
+    "ok": true,
+    "telemetry": {
+      "work_units": 1694940,
+      "work_limit": 30000000,
+      "elapsed_ms": 36.691,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "family_lookup": 1,
+        "gate_state_elements": 552960,
+        "symbolic_gate_elements": 22528,
+        "observable_contraction": 589824,
+        "reference_gate_elements": 512000,
+        "reference_observable_elements": 16384,
+        "dependency_analysis": 500,
+        "symbolic_query_terms": 448,
+        "result_lookup": 16,
+        "family_manifest_checks": 278,
+        "publication": 1
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": null,
+    "resolved": null,
+    "plan": {
+      "method": "symbolic",
+      "basis_vectors": 12,
+      "coefficient_terms_per_observable": 35,
+      "full_expansion_basis_vectors": 12,
+      "component_qubits": [],
+      "estimated_symbolic_work": 1394688,
+      "estimated_factorized_work": 1681408,
+      "estimated_direct_work": 176206848,
+      "symbolic_feasible": true,
+      "factorized_feasible": true,
+      "expected_queries": 2048,
+      "reused_prefix_gates": 0,
+      "checkpoint_count": 13,
+      "max_admission_sample_error": 4.440892098500626e-16,
+      "checked_samples": 4,
+      "asset_bytes_referenced": 574560
+    }
+  },
+  {
+    "label": "lift_cold_unpublished",
+    "tool": "osg_transform",
+    "mcp_ms": 34.01861700012887,
+    "request_bytes": 8681,
+    "result_bytes": 11852,
+    "status": "numerically_checked",
+    "ok": true,
+    "telemetry": {
+      "work_units": 11141815,
+      "work_limit": 30000000,
+      "elapsed_ms": 32.138,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "gate_state_elements": 1108992,
+        "symbolic_gate_elements": 65536,
+        "observable_contraction": 9437184,
+        "reference_gate_elements": 512000,
+        "reference_observable_elements": 16384,
+        "dependency_analysis": 500,
+        "symbolic_query_terms": 1064,
+        "result_lookup": 16,
+        "family_manifest_checks": 139
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": null,
+    "resolved": null,
+    "plan": {
+      "method": "symbolic",
+      "basis_vectors": 48,
+      "coefficient_terms_per_observable": 315,
+      "full_expansion_basis_vectors": 48,
+      "component_qubits": [],
+      "estimated_symbolic_work": 11428864,
+      "estimated_factorized_work": 2997248,
+      "estimated_direct_work": 264287232,
+      "symbolic_feasible": true,
+      "factorized_feasible": true,
+      "expected_queries": 3072,
+      "reused_prefix_gates": 0,
+      "checkpoint_count": 13,
+      "max_admission_sample_error": 3.885780586188048e-16,
+      "checked_samples": 4,
+      "asset_bytes_referenced": 1050464
+    }
+  },
+  {
+    "label": "lift_reused_unpublished",
+    "tool": "osg_transform",
+    "mcp_ms": 28.544560000227648,
+    "request_bytes": 8769,
+    "result_bytes": 11724,
+    "status": "numerically_checked",
+    "ok": true,
+    "telemetry": {
+      "work_units": 10879810,
+      "work_limit": 30000000,
+      "elapsed_ms": 26.679,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 1,
+        "family_manifest_checks": 277,
+        "symbolic_gate_elements": 52224,
+        "gate_state_elements": 860160,
+        "observable_contraction": 9437184,
+        "reference_gate_elements": 512000,
+        "reference_observable_elements": 16384,
+        "dependency_analysis": 500,
+        "symbolic_query_terms": 1064,
+        "result_lookup": 16
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": null,
+    "resolved": null,
+    "plan": {
+      "method": "symbolic",
+      "basis_vectors": 48,
+      "coefficient_terms_per_observable": 315,
+      "full_expansion_basis_vectors": 48,
+      "component_qubits": [],
+      "estimated_symbolic_work": 11428864,
+      "estimated_factorized_work": 2997248,
+      "estimated_direct_work": 264287232,
+      "symbolic_feasible": true,
+      "factorized_feasible": true,
+      "expected_queries": 3072,
+      "reused_prefix_gates": 96,
+      "checkpoint_count": 12,
+      "max_admission_sample_error": 3.885780586188048e-16,
+      "checked_samples": 4,
+      "asset_bytes_referenced": 1042272
+    }
+  },
+  {
+    "label": "lift_publish",
+    "tool": "osg_transform",
+    "mcp_ms": 43.20090200008053,
+    "request_bytes": 8867,
+    "result_bytes": 12025,
+    "status": "numerically_checked",
+    "ok": true,
+    "telemetry": {
+      "work_units": 10880089,
+      "work_limit": 30000000,
+      "elapsed_ms": 41.404,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 2,
+        "family_manifest_checks": 554,
+        "symbolic_gate_elements": 52224,
+        "gate_state_elements": 860160,
+        "observable_contraction": 9437184,
+        "reference_gate_elements": 512000,
+        "reference_observable_elements": 16384,
+        "dependency_analysis": 500,
+        "symbolic_query_terms": 1064,
+        "result_lookup": 16,
+        "publication": 1
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": null,
+    "resolved": null,
+    "plan": {
+      "method": "symbolic",
+      "basis_vectors": 48,
+      "coefficient_terms_per_observable": 315,
+      "full_expansion_basis_vectors": 48,
+      "component_qubits": [],
+      "estimated_symbolic_work": 11428864,
+      "estimated_factorized_work": 2997248,
+      "estimated_direct_work": 264287232,
+      "symbolic_feasible": true,
+      "factorized_feasible": true,
+      "expected_queries": 3072,
+      "reused_prefix_gates": 96,
+      "checkpoint_count": 12,
+      "max_admission_sample_error": 3.885780586188048e-16,
+      "checked_samples": 4,
+      "asset_bytes_referenced": 1042272
+    }
+  },
+  {
+    "label": "auto_family_compile",
+    "tool": "osg_transform",
+    "mcp_ms": 37.39624099989669,
+    "request_bytes": 8775,
+    "result_bytes": 10835,
+    "status": "numerically_checked",
+    "ok": true,
+    "telemetry": {
+      "work_units": 2900442,
+      "work_limit": 30000000,
+      "elapsed_ms": 35.707,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "gate_state_elements": 1336320,
+        "symbolic_gate_elements": 79872,
+        "observable_contraction": 954368,
+        "reference_gate_elements": 512000,
+        "reference_observable_elements": 16384,
+        "dependency_analysis": 405,
+        "symbolic_query_terms": 816,
+        "result_lookup": 16,
+        "family_manifest_checks": 260,
+        "publication": 1
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": null,
+    "resolved": null,
+    "plan": {
+      "method": "factorized",
+      "basis_vectors": 54,
+      "coefficient_terms_per_observable": null,
+      "full_expansion_basis_vectors": 48,
+      "component_qubits": [
+        10,
+        10,
+        10,
+        10
+      ],
+      "estimated_symbolic_work": 11428864,
+      "estimated_factorized_work": 2997248,
+      "estimated_direct_work": 264287232,
+      "symbolic_feasible": true,
+      "factorized_feasible": true,
+      "expected_queries": 3072,
+      "reused_prefix_gates": 0,
+      "checkpoint_count": 4,
+      "max_admission_sample_error": 3.608224830031759e-16,
+      "checked_samples": 4,
+      "asset_bytes_referenced": 34400
+    }
+  },
+  {
+    "label": "twelve_axis_compile",
+    "tool": "osg_transform",
+    "mcp_ms": 49.285373000202526,
+    "request_bytes": 801,
+    "result_bytes": 5248,
+    "status": "numerically_checked",
+    "ok": true,
+    "telemetry": {
+      "work_units": 393570,
+      "work_limit": 30000000,
+      "elapsed_ms": 48.668,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "family_lookup": 1,
+        "symbolic_gate_elements": 24,
+        "observable_contraction": 96,
+        "reference_gate_elements": 196608,
+        "reference_observable_elements": 196608,
+        "dependency_analysis": 12,
+        "symbolic_query_terms": 144,
+        "result_lookup": 48,
+        "family_manifest_checks": 28,
+        "publication": 1
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": null,
+    "resolved": null,
+    "plan": {
+      "method": "factorized",
+      "basis_vectors": 24,
+      "coefficient_terms_per_observable": null,
+      "full_expansion_basis_vectors": 4096,
+      "component_qubits": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "estimated_symbolic_work": 824650530816,
+      "estimated_factorized_work": 36984,
+      "estimated_direct_work": 100663296,
+      "symbolic_feasible": false,
+      "factorized_feasible": true,
+      "expected_queries": 1024,
+      "reused_prefix_gates": 0,
+      "checkpoint_count": 1,
+      "max_admission_sample_error": 3.9968028886505635e-15,
+      "checked_samples": 4,
+      "asset_bytes_referenced": 33056
+    }
+  },
+  {
+    "label": "retained_family_after_restart",
+    "tool": "osg_transform",
+    "mcp_ms": 9.613040999738587,
+    "request_bytes": 8597,
+    "result_bytes": 11113,
+    "status": "retained_numeric_family",
+    "ok": true,
+    "telemetry": {
+      "work_units": 411,
+      "work_limit": 5000000,
+      "elapsed_ms": 7.374,
+      "elapsed_limit_ms": 3000,
+      "counts": {
+        "family_lookup": 1,
+        "registry_reads": 3,
+        "family_manifest_checks": 407
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": null,
+    "resolved": null,
+    "plan": {
+      "method": "retained_family",
+      "reused_capability": true,
+      "reused_prefix_gates": 125
+    }
+  },
+  {
+    "label": "direct_all",
+    "tool": "osg_explore",
+    "mcp_ms": 100.32635400011714,
+    "request_bytes": 54810,
+    "result_bytes": 48354,
+    "status": "partial",
+    "ok": true,
+    "telemetry": {
+      "work_units": 29933847,
+      "work_limit": 30000000,
+      "elapsed_ms": 92.476,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 2,
+        "family_manifest_checks": 277,
+        "gate_state_elements": 28508160,
+        "observable_direct": 1425408
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": false,
+    "resolved": 348,
+    "plan": [
+      {
+        "method": "prefix_cached_direct",
+        "unique_points": 348,
+        "duplicate_points": 0
+      }
+    ]
+  },
+  {
+    "label": "direct_all",
+    "tool": "osg_explore",
+    "mcp_ms": 96.74181500031409,
+    "request_bytes": 54893,
+    "result_bytes": 48461,
+    "status": "partial",
+    "ok": true,
+    "telemetry": {
+      "work_units": 29933847,
+      "work_limit": 30000000,
+      "elapsed_ms": 89.51,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 2,
+        "family_manifest_checks": 277,
+        "gate_state_elements": 28508160,
+        "observable_direct": 1425408
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": false,
+    "resolved": 348,
+    "plan": [
+      {
+        "method": "prefix_cached_direct",
+        "unique_points": 348,
+        "duplicate_points": 0
+      }
+    ]
+  },
+  {
+    "label": "direct_all",
+    "tool": "osg_explore",
+    "mcp_ms": 92.53982600012023,
+    "request_bytes": 54893,
+    "result_bytes": 48226,
+    "status": "partial",
+    "ok": true,
+    "telemetry": {
+      "work_units": 29933847,
+      "work_limit": 30000000,
+      "elapsed_ms": 85.993,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 2,
+        "family_manifest_checks": 277,
+        "gate_state_elements": 28508160,
+        "observable_direct": 1425408
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": false,
+    "resolved": 348,
+    "plan": [
+      {
+        "method": "prefix_cached_direct",
+        "unique_points": 348,
+        "duplicate_points": 0
+      }
+    ]
+  },
+  {
+    "label": "direct_all",
+    "tool": "osg_explore",
+    "mcp_ms": 97.03526499970394,
+    "request_bytes": 54894,
+    "result_bytes": 48227,
+    "status": "partial",
+    "ok": true,
+    "telemetry": {
+      "work_units": 29933847,
+      "work_limit": 30000000,
+      "elapsed_ms": 88.699,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 2,
+        "family_manifest_checks": 277,
+        "gate_state_elements": 28508160,
+        "observable_direct": 1425408
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": false,
+    "resolved": 348,
+    "plan": [
+      {
+        "method": "prefix_cached_direct",
+        "unique_points": 348,
+        "duplicate_points": 0
+      }
+    ]
+  },
+  {
+    "label": "direct_all",
+    "tool": "osg_explore",
+    "mcp_ms": 44.225378000191995,
+    "request_bytes": 54894,
+    "result_bytes": 23553,
+    "status": "numeric_result",
+    "ok": true,
+    "telemetry": {
+      "work_units": 12386583,
+      "work_limit": 30000000,
+      "elapsed_ms": 38.957,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 2,
+        "family_manifest_checks": 277,
+        "gate_state_elements": 11796480,
+        "observable_direct": 589824
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": true,
+    "resolved": 144,
+    "plan": [
+      {
+        "method": "prefix_cached_direct",
+        "unique_points": 144,
+        "duplicate_points": 0
+      }
+    ]
+  },
+  {
+    "label": "direct_all",
+    "tool": "osg_explore",
+    "mcp_ms": 95.42240699965987,
+    "request_bytes": 53274,
+    "result_bytes": 47790,
+    "status": "partial",
+    "ok": true,
+    "telemetry": {
+      "work_units": 29933847,
+      "work_limit": 30000000,
+      "elapsed_ms": 88.402,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 2,
+        "family_manifest_checks": 277,
+        "gate_state_elements": 28508160,
+        "observable_direct": 1425408
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": false,
+    "resolved": 348,
+    "plan": [
+      {
+        "method": "prefix_cached_direct",
+        "unique_points": 348,
+        "duplicate_points": 0
+      }
+    ]
+  },
+  {
+    "label": "direct_all",
+    "tool": "osg_explore",
+    "mcp_ms": 123.03926699996737,
+    "request_bytes": 53357,
+    "result_bytes": 47963,
+    "status": "partial",
+    "ok": true,
+    "telemetry": {
+      "work_units": 29933847,
+      "work_limit": 30000000,
+      "elapsed_ms": 116.337,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 2,
+        "family_manifest_checks": 277,
+        "gate_state_elements": 28508160,
+        "observable_direct": 1425408
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": false,
+    "resolved": 348,
+    "plan": [
+      {
+        "method": "prefix_cached_direct",
+        "unique_points": 348,
+        "duplicate_points": 0
+      }
+    ]
+  },
+  {
+    "label": "direct_all",
+    "tool": "osg_explore",
+    "mcp_ms": 91.54571599992778,
+    "request_bytes": 53357,
+    "result_bytes": 47914,
+    "status": "partial",
+    "ok": true,
+    "telemetry": {
+      "work_units": 29933847,
+      "work_limit": 30000000,
+      "elapsed_ms": 84.741,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 2,
+        "family_manifest_checks": 277,
+        "gate_state_elements": 28508160,
+        "observable_direct": 1425408
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": false,
+    "resolved": 348,
+    "plan": [
+      {
+        "method": "prefix_cached_direct",
+        "unique_points": 348,
+        "duplicate_points": 0
+      }
+    ]
+  },
+  {
+    "label": "direct_all",
+    "tool": "osg_explore",
+    "mcp_ms": 90.60454499967818,
+    "request_bytes": 53358,
+    "result_bytes": 48046,
+    "status": "partial",
+    "ok": true,
+    "telemetry": {
+      "work_units": 29933847,
+      "work_limit": 30000000,
+      "elapsed_ms": 83.955,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 2,
+        "family_manifest_checks": 277,
+        "gate_state_elements": 28508160,
+        "observable_direct": 1425408
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": false,
+    "resolved": 348,
+    "plan": [
+      {
+        "method": "prefix_cached_direct",
+        "unique_points": 348,
+        "duplicate_points": 0
+      }
+    ]
+  },
+  {
+    "label": "direct_all",
+    "tool": "osg_explore",
+    "mcp_ms": 43.62443700028962,
+    "request_bytes": 53358,
+    "result_bytes": 23494,
+    "status": "numeric_result",
+    "ok": true,
+    "telemetry": {
+      "work_units": 12386583,
+      "work_limit": 30000000,
+      "elapsed_ms": 38.543,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 2,
+        "family_manifest_checks": 277,
+        "gate_state_elements": 11796480,
+        "observable_direct": 589824
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": true,
+    "resolved": 144,
+    "plan": [
+      {
+        "method": "prefix_cached_direct",
+        "unique_points": 144,
+        "duplicate_points": 0
+      }
+    ]
+  },
+  {
+    "label": "full_symbolic_0",
+    "tool": "osg_explore",
+    "mcp_ms": 34.70289799997772,
+    "request_bytes": 54808,
+    "result_bytes": 191428,
+    "status": "numeric_result",
+    "ok": true,
+    "telemetry": {
+      "work_units": 87115,
+      "work_limit": 30000000,
+      "elapsed_ms": 15.504,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 2,
+        "family_manifest_checks": 277,
+        "dependency_analysis": 500,
+        "symbolic_query_terms": 80192,
+        "result_lookup": 6144
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": true,
+    "resolved": 1536,
+    "plan": [
+      {
+        "unique_observable_assignments": 960,
+        "requested_observable_values": 6144,
+        "query_terms": 80192,
+        "support_deduplication": 5184,
+        "method": "symbolic_response",
+        "projection": "retained_response"
+      }
+    ]
+  },
+  {
+    "label": "full_symbolic_0",
+    "tool": "osg_explore",
+    "mcp_ms": 78.87956700005816,
+    "request_bytes": 53272,
+    "result_bytes": 189756,
+    "status": "numeric_result",
+    "ok": true,
+    "telemetry": {
+      "work_units": 87115,
+      "work_limit": 30000000,
+      "elapsed_ms": 63.825,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 2,
+        "family_manifest_checks": 277,
+        "dependency_analysis": 500,
+        "symbolic_query_terms": 80192,
+        "result_lookup": 6144
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": true,
+    "resolved": 1536,
+    "plan": [
+      {
+        "unique_observable_assignments": 960,
+        "requested_observable_values": 6144,
+        "query_terms": 80192,
+        "support_deduplication": 5184,
+        "method": "symbolic_response",
+        "projection": "retained_response"
+      }
+    ]
+  },
+  {
+    "label": "full_symbolic_1",
+    "tool": "osg_explore",
+    "mcp_ms": 32.113520999700995,
+    "request_bytes": 54808,
+    "result_bytes": 191428,
+    "status": "numeric_result",
+    "ok": true,
+    "telemetry": {
+      "work_units": 87115,
+      "work_limit": 30000000,
+      "elapsed_ms": 15.799,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 2,
+        "family_manifest_checks": 277,
+        "dependency_analysis": 500,
+        "symbolic_query_terms": 80192,
+        "result_lookup": 6144
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": true,
+    "resolved": 1536,
+    "plan": [
+      {
+        "unique_observable_assignments": 960,
+        "requested_observable_values": 6144,
+        "query_terms": 80192,
+        "support_deduplication": 5184,
+        "method": "symbolic_response",
+        "projection": "retained_response"
+      }
+    ]
+  },
+  {
+    "label": "full_symbolic_1",
+    "tool": "osg_explore",
+    "mcp_ms": 31.305599999996048,
+    "request_bytes": 53272,
+    "result_bytes": 189756,
+    "status": "numeric_result",
+    "ok": true,
+    "telemetry": {
+      "work_units": 87115,
+      "work_limit": 30000000,
+      "elapsed_ms": 15.694,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 2,
+        "family_manifest_checks": 277,
+        "dependency_analysis": 500,
+        "symbolic_query_terms": 80192,
+        "result_lookup": 6144
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": true,
+    "resolved": 1536,
+    "plan": [
+      {
+        "unique_observable_assignments": 960,
+        "requested_observable_values": 6144,
+        "query_terms": 80192,
+        "support_deduplication": 5184,
+        "method": "symbolic_response",
+        "projection": "retained_response"
+      }
+    ]
+  },
+  {
+    "label": "full_symbolic_2",
+    "tool": "osg_explore",
+    "mcp_ms": 33.88842599997588,
+    "request_bytes": 54808,
+    "result_bytes": 191428,
+    "status": "numeric_result",
+    "ok": true,
+    "telemetry": {
+      "work_units": 87115,
+      "work_limit": 30000000,
+      "elapsed_ms": 17.155,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 2,
+        "family_manifest_checks": 277,
+        "dependency_analysis": 500,
+        "symbolic_query_terms": 80192,
+        "result_lookup": 6144
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": true,
+    "resolved": 1536,
+    "plan": [
+      {
+        "unique_observable_assignments": 960,
+        "requested_observable_values": 6144,
+        "query_terms": 80192,
+        "support_deduplication": 5184,
+        "method": "symbolic_response",
+        "projection": "retained_response"
+      }
+    ]
+  },
+  {
+    "label": "full_symbolic_2",
+    "tool": "osg_explore",
+    "mcp_ms": 30.882409999776428,
+    "request_bytes": 53272,
+    "result_bytes": 189756,
+    "status": "numeric_result",
+    "ok": true,
+    "telemetry": {
+      "work_units": 87115,
+      "work_limit": 30000000,
+      "elapsed_ms": 15.533,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 2,
+        "family_manifest_checks": 277,
+        "dependency_analysis": 500,
+        "symbolic_query_terms": 80192,
+        "result_lookup": 6144
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": true,
+    "resolved": 1536,
+    "plan": [
+      {
+        "unique_observable_assignments": 960,
+        "requested_observable_values": 6144,
+        "query_terms": 80192,
+        "support_deduplication": 5184,
+        "method": "symbolic_response",
+        "projection": "retained_response"
+      }
+    ]
+  },
+  {
+    "label": "full_symbolic_independent_numeric_check",
+    "tool": "osg_compute_verify",
+    "mcp_ms": 54.059238000263576,
+    "request_bytes": 8410,
+    "result_bytes": 608,
+    "status": "numerically_checked",
+    "ok": true,
+    "telemetry": {
+      "work_units": 3170304,
+      "work_limit": 30000000,
+      "elapsed_ms": 53.129,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "reference_gate_elements": 3072000,
+        "reference_observable_elements": 98304
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": null,
+    "resolved": null,
+    "plan": null
+  },
+  {
+    "label": "factorized_0",
+    "tool": "osg_explore",
+    "mcp_ms": 32.19675499985897,
+    "request_bytes": 54808,
+    "result_bytes": 191515,
+    "status": "numeric_result",
+    "ok": true,
+    "telemetry": {
+      "work_units": 76760,
+      "work_limit": 30000000,
+      "elapsed_ms": 17.292,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 1,
+        "family_manifest_checks": 130,
+        "dependency_analysis": 405,
+        "symbolic_query_terms": 70080,
+        "result_lookup": 6144
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": true,
+    "resolved": 1536,
+    "plan": [
+      {
+        "method": "factorized_observable_response",
+        "components": [
+          "retained_component",
+          "retained_component",
+          "retained_component",
+          "retained_component"
+        ],
+        "unique_observable_assignments": 960,
+        "requested_observable_values": 6144,
+        "support_deduplication": 5184,
+        "query_terms": 70080
+      }
+    ]
+  },
+  {
+    "label": "factorized_0",
+    "tool": "osg_explore",
+    "mcp_ms": 31.991386999834504,
+    "request_bytes": 53272,
+    "result_bytes": 189923,
+    "status": "numeric_result",
+    "ok": true,
+    "telemetry": {
+      "work_units": 76760,
+      "work_limit": 30000000,
+      "elapsed_ms": 16.555,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 1,
+        "family_manifest_checks": 130,
+        "dependency_analysis": 405,
+        "symbolic_query_terms": 70080,
+        "result_lookup": 6144
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": true,
+    "resolved": 1536,
+    "plan": [
+      {
+        "method": "factorized_observable_response",
+        "components": [
+          "retained_component",
+          "retained_component",
+          "retained_component",
+          "retained_component"
+        ],
+        "unique_observable_assignments": 960,
+        "requested_observable_values": 6144,
+        "support_deduplication": 5184,
+        "query_terms": 70080
+      }
+    ]
+  },
+  {
+    "label": "factorized_1",
+    "tool": "osg_explore",
+    "mcp_ms": 32.41558299987446,
+    "request_bytes": 54808,
+    "result_bytes": 191515,
+    "status": "numeric_result",
+    "ok": true,
+    "telemetry": {
+      "work_units": 76760,
+      "work_limit": 30000000,
+      "elapsed_ms": 16.156,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 1,
+        "family_manifest_checks": 130,
+        "dependency_analysis": 405,
+        "symbolic_query_terms": 70080,
+        "result_lookup": 6144
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": true,
+    "resolved": 1536,
+    "plan": [
+      {
+        "method": "factorized_observable_response",
+        "components": [
+          "retained_component",
+          "retained_component",
+          "retained_component",
+          "retained_component"
+        ],
+        "unique_observable_assignments": 960,
+        "requested_observable_values": 6144,
+        "support_deduplication": 5184,
+        "query_terms": 70080
+      }
+    ]
+  },
+  {
+    "label": "factorized_1",
+    "tool": "osg_explore",
+    "mcp_ms": 31.802763999621675,
+    "request_bytes": 53272,
+    "result_bytes": 189923,
+    "status": "numeric_result",
+    "ok": true,
+    "telemetry": {
+      "work_units": 76760,
+      "work_limit": 30000000,
+      "elapsed_ms": 16.301,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 1,
+        "family_manifest_checks": 130,
+        "dependency_analysis": 405,
+        "symbolic_query_terms": 70080,
+        "result_lookup": 6144
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": true,
+    "resolved": 1536,
+    "plan": [
+      {
+        "method": "factorized_observable_response",
+        "components": [
+          "retained_component",
+          "retained_component",
+          "retained_component",
+          "retained_component"
+        ],
+        "unique_observable_assignments": 960,
+        "requested_observable_values": 6144,
+        "support_deduplication": 5184,
+        "query_terms": 70080
+      }
+    ]
+  },
+  {
+    "label": "factorized_2",
+    "tool": "osg_explore",
+    "mcp_ms": 33.13234699999157,
+    "request_bytes": 54808,
+    "result_bytes": 191515,
+    "status": "numeric_result",
+    "ok": true,
+    "telemetry": {
+      "work_units": 76760,
+      "work_limit": 30000000,
+      "elapsed_ms": 16.839,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 1,
+        "family_manifest_checks": 130,
+        "dependency_analysis": 405,
+        "symbolic_query_terms": 70080,
+        "result_lookup": 6144
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": true,
+    "resolved": 1536,
+    "plan": [
+      {
+        "method": "factorized_observable_response",
+        "components": [
+          "retained_component",
+          "retained_component",
+          "retained_component",
+          "retained_component"
+        ],
+        "unique_observable_assignments": 960,
+        "requested_observable_values": 6144,
+        "support_deduplication": 5184,
+        "query_terms": 70080
+      }
+    ]
+  },
+  {
+    "label": "factorized_2",
+    "tool": "osg_explore",
+    "mcp_ms": 31.008252999981778,
+    "request_bytes": 53272,
+    "result_bytes": 189923,
+    "status": "numeric_result",
+    "ok": true,
+    "telemetry": {
+      "work_units": 76760,
+      "work_limit": 30000000,
+      "elapsed_ms": 15.994,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 1,
+        "family_manifest_checks": 130,
+        "dependency_analysis": 405,
+        "symbolic_query_terms": 70080,
+        "result_lookup": 6144
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": true,
+    "resolved": 1536,
+    "plan": [
+      {
+        "method": "factorized_observable_response",
+        "components": [
+          "retained_component",
+          "retained_component",
+          "retained_component",
+          "retained_component"
+        ],
+        "unique_observable_assignments": 960,
+        "requested_observable_values": 6144,
+        "support_deduplication": 5184,
+        "query_terms": 70080
+      }
+    ]
+  },
+  {
+    "label": "factorized_independent_numeric_check",
+    "tool": "osg_compute_verify",
+    "mcp_ms": 61.48671699975239,
+    "request_bytes": 8424,
+    "result_bytes": 606,
+    "status": "numerically_checked",
+    "ok": true,
+    "telemetry": {
+      "work_units": 3170304,
+      "work_limit": 30000000,
+      "elapsed_ms": 60.55,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "reference_gate_elements": 3072000,
+        "reference_observable_elements": 98304
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": null,
+    "resolved": null,
+    "plan": null
+  },
+  {
+    "label": "unseen_edit_pair",
+    "tool": "osg_explore",
+    "mcp_ms": 5.4128500000842905,
+    "request_bytes": 2386,
+    "result_bytes": 14045,
+    "status": "numeric_result",
+    "ok": true,
+    "telemetry": {
+      "work_units": 18059,
+      "work_limit": 30000000,
+      "elapsed_ms": 4.206,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 2,
+        "family_manifest_checks": 277,
+        "dependency_analysis": 500,
+        "symbolic_query_terms": 17024,
+        "result_lookup": 256
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": true,
+    "resolved": 64,
+    "plan": [
+      {
+        "unique_observable_assignments": 256,
+        "requested_observable_values": 256,
+        "query_terms": 17024,
+        "support_deduplication": 0,
+        "method": "symbolic_response",
+        "projection": "retained_response"
+      }
+    ]
+  },
+  {
+    "label": "unseen_direct",
+    "tool": "osg_explore",
+    "mcp_ms": 21.1328489999687,
+    "request_bytes": 2388,
+    "result_bytes": 13909,
+    "status": "numeric_result",
+    "ok": true,
+    "telemetry": {
+      "work_units": 5505303,
+      "work_limit": 30000000,
+      "elapsed_ms": 19.563,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 2,
+        "family_manifest_checks": 277,
+        "gate_state_elements": 5242880,
+        "observable_direct": 262144
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": true,
+    "resolved": 64,
+    "plan": [
+      {
+        "method": "prefix_cached_direct",
+        "unique_points": 64,
+        "duplicate_points": 0
+      }
+    ]
+  },
+  {
+    "label": "new_observable_projection",
+    "tool": "osg_explore",
+    "mcp_ms": 10.240129999601777,
+    "request_bytes": 2410,
+    "result_bytes": 15335,
+    "status": "numeric_result",
+    "ok": true,
+    "telemetry": {
+      "work_units": 11816968,
+      "work_limit": 30000000,
+      "elapsed_ms": 8.446,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 2,
+        "family_manifest_checks": 277,
+        "observable_contraction": 11796480,
+        "dependency_analysis": 625,
+        "symbolic_query_terms": 19264,
+        "result_lookup": 320
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": true,
+    "resolved": 64,
+    "plan": [
+      {
+        "unique_observable_assignments": 320,
+        "requested_observable_values": 320,
+        "query_terms": 19264,
+        "support_deduplication": 0,
+        "method": "symbolic_response",
+        "projection": "new_observable_projection"
+      }
+    ]
+  },
+  {
+    "label": "new_observable_direct",
+    "tool": "osg_explore",
+    "mcp_ms": 21.575043000211735,
+    "request_bytes": 2412,
+    "result_bytes": 15171,
+    "status": "numeric_result",
+    "ok": true,
+    "telemetry": {
+      "work_units": 5570839,
+      "work_limit": 30000000,
+      "elapsed_ms": 20.063,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 2,
+        "family_manifest_checks": 277,
+        "gate_state_elements": 5242880,
+        "observable_direct": 327680
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": true,
+    "resolved": 64,
+    "plan": [
+      {
+        "method": "prefix_cached_direct",
+        "unique_points": 64,
+        "duplicate_points": 0
+      }
+    ]
+  },
+  {
+    "label": "minimum_information_plan",
+    "tool": "osg_explore",
+    "mcp_ms": 108.27189599967824,
+    "request_bytes": 2356,
+    "result_bytes": 8405,
+    "status": "conditional_probe_plan",
+    "ok": true,
+    "telemetry": {
+      "work_units": 386655,
+      "work_limit": 30000000,
+      "elapsed_ms": 107.164,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 1,
+        "family_manifest_checks": 130,
+        "dependency_analysis": 405,
+        "symbolic_query_terms": 85056,
+        "result_lookup": 12288,
+        "probe_pair_comparisons": 288768,
+        "probe_cover_pair": 7
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": null,
+    "resolved": null,
+    "plan": null
+  },
+  {
+    "label": "probe_continuation",
+    "tool": "osg_explore",
+    "mcp_ms": 4.394778000005317,
+    "request_bytes": 2407,
+    "result_bytes": 1839,
+    "status": "conditional_probe_plan",
+    "ok": true,
+    "telemetry": {
+      "work_units": 3957,
+      "work_limit": 30000000,
+      "elapsed_ms": 3.761,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 1,
+        "family_manifest_checks": 130,
+        "probe_prediction_cache_hit": 1,
+        "probe_pair_comparisons": 3825
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": null,
+    "resolved": null,
+    "plan": null
+  },
+  {
+    "label": "probe_continuation",
+    "tool": "osg_explore",
+    "mcp_ms": 2.3117660002753837,
+    "request_bytes": 2440,
+    "result_bytes": 683,
+    "status": "identified",
+    "ok": true,
+    "telemetry": {
+      "work_units": 132,
+      "work_limit": 30000000,
+      "elapsed_ms": 1.901,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 1,
+        "family_manifest_checks": 130,
+        "probe_prediction_cache_hit": 1
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": null,
+    "resolved": null,
+    "plan": null
+  },
+  {
+    "label": "12_axis_grid",
+    "tool": "osg_explore",
+    "mcp_ms": 38.299563999771635,
+    "request_bytes": 555,
+    "result_bytes": 233543,
+    "status": "numeric_result",
+    "ok": true,
+    "telemetry": {
+      "work_units": 12381,
+      "work_limit": 30000000,
+      "elapsed_ms": 22.752,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 1,
+        "family_manifest_checks": 14,
+        "dependency_analysis": 12,
+        "symbolic_query_terms": 66,
+        "result_lookup": 12288
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": true,
+    "resolved": 1024,
+    "plan": [
+      {
+        "method": "factorized_observable_response",
+        "components": [
+          "retained_component",
+          "retained_component",
+          "retained_component",
+          "retained_component",
+          "retained_component",
+          "retained_component",
+          "retained_component",
+          "retained_component",
+          "retained_component",
+          "retained_component",
+          "retained_component",
+          "retained_component"
+        ],
+        "unique_observable_assignments": 22,
+        "requested_observable_values": 12288,
+        "support_deduplication": 12266,
+        "query_terms": 66
+      }
+    ]
+  },
+  {
+    "label": "12_axis_direct",
+    "tool": "osg_explore",
+    "mcp_ms": 278.7314110000807,
+    "request_bytes": 67754,
+    "result_bytes": 77868,
+    "status": "partial",
+    "ok": true,
+    "telemetry": {
+      "work_units": 29982735,
+      "work_limit": 30000000,
+      "elapsed_ms": 262.698,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 1,
+        "family_manifest_checks": 14,
+        "gate_state_elements": 14991360,
+        "observable_direct": 14991360
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": false,
+    "resolved": 305,
+    "plan": [
+      {
+        "method": "prefix_cached_direct",
+        "unique_points": 305,
+        "duplicate_points": 0
+      }
+    ]
+  },
+  {
+    "label": "12_axis_direct",
+    "tool": "osg_explore",
+    "mcp_ms": 243.09818899973834,
+    "request_bytes": 67837,
+    "result_bytes": 83518,
+    "status": "partial",
+    "ok": true,
+    "telemetry": {
+      "work_units": 29982735,
+      "work_limit": 30000000,
+      "elapsed_ms": 232.041,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 1,
+        "family_manifest_checks": 14,
+        "gate_state_elements": 14991360,
+        "observable_direct": 14991360
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": false,
+    "resolved": 305,
+    "plan": [
+      {
+        "method": "prefix_cached_direct",
+        "unique_points": 305,
+        "duplicate_points": 0
+      }
+    ]
+  },
+  {
+    "label": "12_axis_direct",
+    "tool": "osg_explore",
+    "mcp_ms": 260.6035610001527,
+    "request_bytes": 67837,
+    "result_bytes": 87568,
+    "status": "partial",
+    "ok": true,
+    "telemetry": {
+      "work_units": 29982735,
+      "work_limit": 30000000,
+      "elapsed_ms": 249.016,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 1,
+        "family_manifest_checks": 14,
+        "gate_state_elements": 14991360,
+        "observable_direct": 14991360
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": false,
+    "resolved": 305,
+    "plan": [
+      {
+        "method": "prefix_cached_direct",
+        "unique_points": 305,
+        "duplicate_points": 0
+      }
+    ]
+  },
+  {
+    "label": "12_axis_direct",
+    "tool": "osg_explore",
+    "mcp_ms": 94.3688040001689,
+    "request_bytes": 67837,
+    "result_bytes": 35145,
+    "status": "numeric_result",
+    "ok": true,
+    "telemetry": {
+      "work_units": 10715151,
+      "work_limit": 30000000,
+      "elapsed_ms": 86.339,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 1,
+        "family_manifest_checks": 14,
+        "gate_state_elements": 5357568,
+        "observable_direct": 5357568
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": true,
+    "resolved": 109,
+    "plan": [
+      {
+        "method": "prefix_cached_direct",
+        "unique_points": 109,
+        "duplicate_points": 0
+      }
+    ]
+  },
+  {
+    "label": "12_axis_extrema_only",
+    "tool": "osg_explore",
+    "mcp_ms": 21.14079100010713,
+    "request_bytes": 579,
+    "result_bytes": 3418,
+    "status": "numeric_result",
+    "ok": true,
+    "telemetry": {
+      "work_units": 12381,
+      "work_limit": 30000000,
+      "elapsed_ms": 20.4,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 1,
+        "family_manifest_checks": 14,
+        "dependency_analysis": 12,
+        "symbolic_query_terms": 66,
+        "result_lookup": 12288
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": true,
+    "resolved": 1024,
+    "plan": [
+      {
+        "method": "factorized_observable_response",
+        "components": [
+          "retained_component",
+          "retained_component",
+          "retained_component",
+          "retained_component",
+          "retained_component",
+          "retained_component",
+          "retained_component",
+          "retained_component",
+          "retained_component",
+          "retained_component",
+          "retained_component",
+          "retained_component"
+        ],
+        "unique_observable_assignments": 22,
+        "requested_observable_values": 12288,
+        "support_deduplication": 12266,
+        "query_terms": 66
+      }
+    ]
+  },
+  {
+    "label": "entangled_control",
+    "tool": "osg_transform",
+    "mcp_ms": 6.769989000076748,
+    "request_bytes": 995,
+    "result_bytes": 2804,
+    "status": "numerically_checked",
+    "ok": true,
+    "telemetry": {
+      "work_units": 163884,
+      "work_limit": 30000000,
+      "elapsed_ms": 6.109,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "family_lookup": 1,
+        "reference_gate_elements": 77824,
+        "reference_observable_elements": 4096,
+        "gate_state_elements": 77824,
+        "observable_direct": 4096,
+        "family_manifest_checks": 42,
+        "publication": 1
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": null,
+    "resolved": null,
+    "plan": {
+      "method": "direct",
+      "basis_vectors": 0,
+      "coefficient_terms_per_observable": null,
+      "full_expansion_basis_vectors": 1024,
+      "component_qubits": [],
+      "estimated_symbolic_work": 1091784832,
+      "estimated_factorized_work": 1091784832,
+      "estimated_direct_work": 2621440,
+      "symbolic_feasible": false,
+      "factorized_feasible": false,
+      "expected_queries": 128,
+      "reused_prefix_gates": 0,
+      "checkpoint_count": 1,
+      "max_admission_sample_error": 1.3877787807814457e-16,
+      "checked_samples": 4,
+      "asset_bytes_referenced": 8192
+    }
+  },
+  {
+    "label": "direct_control_result",
+    "tool": "osg_resolve",
+    "mcp_ms": 1.2665079998441797,
+    "request_bytes": 180,
+    "result_bytes": 1942,
+    "status": "numeric_result",
+    "ok": true,
+    "telemetry": {
+      "work_units": 20502,
+      "work_limit": 5000000,
+      "elapsed_ms": 0.972,
+      "elapsed_limit_ms": 3000,
+      "counts": {
+        "registry_reads": 1,
+        "family_manifest_checks": 21,
+        "gate_state_elements": 19456,
+        "observable_direct": 1024
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": true,
+    "resolved": 1,
+    "plan": [
+      {
+        "method": "prefix_cached_direct",
+        "unique_points": 1,
+        "duplicate_points": 0
+      }
+    ]
+  },
+  {
+    "label": "registry_audit",
+    "tool": "osg_compute_inventory",
+    "mcp_ms": 9.98797200008994,
+    "request_bytes": 64,
+    "result_bytes": 691,
+    "status": null,
+    "ok": true,
+    "telemetry": {
+      "work_units": 32558,
+      "work_limit": 30000000,
+      "elapsed_ms": 9.737,
+      "elapsed_limit_ms": 10000,
+      "counts": {
+        "registry_reads": 6,
+        "record_checks": 1,
+        "prime_trial": 127,
+        "pattern_checks": 1416,
+        "suffix_checks": 6254,
+        "state_dot": 5782,
+        "state_transition": 16170,
+        "recurrence_residual": 2360,
+        "family_manifest_checks": 442
+      },
+      "budget_kind": "instrumented_work_and_cooperative_wall_deadline"
+    },
+    "complete": null,
+    "resolved": null,
+    "plan": null
+  }
+]

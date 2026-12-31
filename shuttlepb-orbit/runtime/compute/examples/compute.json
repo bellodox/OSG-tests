@@ -1,0 +1,7 @@
+{
+  "problem": {
+    "kind": "scalar",
+    "model": {"kind": "binary_avoidance", "patterns": ["11"], "modulus": 65521},
+    "index": "100000000000000000000000000000000000000123"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "osg-compute": {
+      "command": "python",
+      "args": ["/absolute/path/osg-compute-tools/server.py", "--store", "/absolute/path/my-compute.sqlite", "--allow-publish"],
+      "env": {"OSG_LEAN_ROOTS": "name=/absolute/path/to/lean/project", "OSG_PROOF_LEDGER": "/absolute/path/proofs.ledger"}
+    }
+  }
+}

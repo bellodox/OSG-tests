@@ -1,0 +1,71 @@
+name: ShuttlePB orbit - crew run
+
+on:
+  workflow_dispatch:
+    inputs:
+      minutes: { description: "crew wall-clock minutes", default: "20" }
+  push:
+    branches: [orbit-test]
+    paths: ["shuttlepb-orbit/runtime/**", "shuttlepb-orbit/trigger", ".github/workflows/orbit-run.yml"]
+
+permissions:
+  contents: write
+
+jobs:
+  crew:
+    runs-on: windows-2022
+    timeout-minutes: 80
+    env:
+      MINUTES: ${{ inputs.minutes || '20' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with: { repository: bellodox/OSGSim, ref: 95a186eda6b658c7ce3b4818cb2197d031326801, path: osgsim }
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12" }
+      - name: Simulator and plugin
+        shell: pwsh
+        run: ./shuttlepb-orbit/setup-sim.ps1
+      - name: OSG runtimes and models
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          npm ci --omit=dev --prefix shuttlepb-orbit/runtime/multi
+          if ($LASTEXITCODE) { exit 1 }
+          python -m pip install -q numpy laya
+          if ($LASTEXITCODE) { exit 1 }
+          gh release download b13043 -R ggml-org/llama.cpp -p '*bin-win-cpu-x64.zip' -D llamazip
+          if ($LASTEXITCODE) { exit 1 }
+          Expand-Archive (Get-ChildItem llamazip/*.zip).FullName llama
+          curl.exe -sSfL -o granite.gguf https://huggingface.co/ibm-granite/granite-4.2-3b-GGUF/resolve/main/granite-4.2-3b-Q4_K_M.gguf
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Crew flight
+        shell: pwsh
+        env:
+          USE_TF: "0"
+          PYTHONUTF8: "1"
+        run: |
+          ./shuttlepb-orbit/run.ps1 -Sim sim -Llama llama -Model "$pwd/granite.gguf" `
+            -Multi "$pwd/shuttlepb-orbit/runtime/multi" -Compute "$pwd/shuttlepb-orbit/runtime/compute" `
+            -Data "$pwd/shuttlepb-orbit/data" -Out out -Run "run-$env:GITHUB_RUN_ID" -Minutes $env:MINUTES
+      - name: Keep the OSG data in this branch
+        if: always()
+        shell: pwsh
+        run: |
+          $keep = "shuttlepb-orbit/results/run-$env:GITHUB_RUN_ID"
+          New-Item -ItemType Directory -Force $keep | Out-Null
+          foreach ($f in 'summary.json', 'crew.jsonl', 'io/samples.jsonl', 'io/restarts.jsonl', 'SpaceXpanse.log') {
+            if (Test-Path "out/$f") { Copy-Item "out/$f" $keep }
+          }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add shuttlepb-orbit/data shuttlepb-orbit/results
+          git commit -qm "OSG data and results of run $env:GITHUB_RUN_ID"
+          git pull -q --rebase
+          git push -q
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: crew-run, path: out }

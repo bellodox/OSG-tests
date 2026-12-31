@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [orbit-test]
-    paths: ["shuttlepb-orbit/**", ".github/workflows/orbit-smoke.yml"]
+    paths: ["shuttlepb-orbit/plugin/**", "shuttlepb-orbit/smoke.*", "shuttlepb-orbit/orbit.scn", "shuttlepb-orbit/setup-sim.ps1", ".github/workflows/orbit-smoke.yml"]
 
 permissions:
   contents: read

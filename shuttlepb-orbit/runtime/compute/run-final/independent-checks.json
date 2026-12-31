@@ -1,0 +1,112 @@
+[
+  {
+    "label": "transition",
+    "verified": true,
+    "bundle_id": "c165107f5a88cf890aaafa78b1b41cf3ac8ca71b01c18803d8a348efc617f56a",
+    "capabilities": 1,
+    "dependencies": 0,
+    "claims": 0,
+    "checker": "independent-js-bigint-polynomial-reduction",
+    "context_refs_verified": false,
+    "estimated_checker_work": 0
+  },
+  {
+    "label": "discovery",
+    "verified": true,
+    "bundle_id": "7071bf346875166e8d4ee7c0add59739fb0266ad75a7e3cfc6538aeceae01965",
+    "capabilities": 2,
+    "dependencies": 1,
+    "claims": 0,
+    "checker": "independent-js-bigint-polynomial-reduction",
+    "context_refs_verified": false,
+    "estimated_checker_work": 350742
+  },
+  {
+    "label": "program-a",
+    "verified": true,
+    "bundle_id": "c6d184ddea4745e2d140a15e136d7d7d7478fa95fb41a6082a973bf9bf0849ef",
+    "capabilities": 1,
+    "dependencies": 0,
+    "claims": 1,
+    "checker": "independent-js-bigint-polynomial-reduction",
+    "context_refs_verified": false,
+    "estimated_checker_work": 192
+  },
+  {
+    "label": "program-b",
+    "verified": true,
+    "bundle_id": "b79b5ff43fddeac1b457da668d912c7c6f6ba69fe6a16363b23c62a062cd207a",
+    "capabilities": 1,
+    "dependencies": 0,
+    "claims": 1,
+    "checker": "independent-js-bigint-polynomial-reduction",
+    "context_refs_verified": false,
+    "estimated_checker_work": 192
+  },
+  {
+    "label": "new-math-answer",
+    "verified": true,
+    "bundle_id": "49483e6fded013bef89fa31dc6408152ded8e2b4c9d15334b61f67bea5b89e67",
+    "capabilities": 2,
+    "dependencies": 1,
+    "claims": 1,
+    "checker": "independent-js-bigint-polynomial-reduction",
+    "context_refs_verified": false,
+    "estimated_checker_work": 1184250
+  },
+  {
+    "label": "explore",
+    "verified": true,
+    "bundle_id": "f9b7b98a2a6bf55d373f2d7953abb99cad0195f8ca0d107187476a1a8c97f2c2",
+    "capabilities": 2,
+    "dependencies": 1,
+    "claims": 5,
+    "checker": "independent-js-bigint-polynomial-reduction",
+    "context_refs_verified": false,
+    "estimated_checker_work": 4518282
+  },
+  {
+    "label": "warm-synthesis",
+    "verified": true,
+    "bundle_id": "e7eef9745a6af60675fb10f384b392d1cfe0f1ce36871075f8a6438fe3a94007",
+    "capabilities": 3,
+    "dependencies": 2,
+    "claims": 1,
+    "checker": "independent-js-bigint-polynomial-reduction",
+    "context_refs_verified": false,
+    "estimated_checker_work": 736
+  },
+  {
+    "label": "composed",
+    "verified": true,
+    "bundle_id": "f06b3eb14bd794fde1a7d801a468e6043d6a93b471b49ff8d80dc194c6ea9ea1",
+    "capabilities": 3,
+    "dependencies": 2,
+    "claims": 0,
+    "checker": "independent-js-bigint-polynomial-reduction",
+    "context_refs_verified": false,
+    "estimated_checker_work": 736
+  },
+  {
+    "label": "composed-evaluation",
+    "verified": true,
+    "bundle_id": "6ddda379a3402a09d2c1eef64a0d9e900319dc33f43d227a0e1d14480cd4ef06",
+    "capabilities": 3,
+    "dependencies": 2,
+    "claims": 1,
+    "checker": "independent-js-bigint-polynomial-reduction",
+    "context_refs_verified": false,
+    "estimated_checker_work": 736
+  },
+  {
+    "label": "previous-math-regression",
+    "verified": true,
+    "bundle_id": "7149b3be580039a3bf718511b5cbee28ec337eb70e3963f822d26b9f77171b6b",
+    "capabilities": 1,
+    "dependencies": 0,
+    "claims": 1,
+    "checker": "independent-js-bigint-polynomial-reduction",
+    "context_refs_verified": false,
+    "estimated_checker_work": 975240
+  }
+]

@@ -1,0 +1,104 @@
+{
+  "tool_count": 8,
+  "mcp_calls": 18,
+  "separate_processes": [
+    3370,
+    3424
+  ],
+  "new_math": {
+    "patterns": [
+      "000001001",
+      "000011000",
+      "000011001",
+      "000011100",
+      "001011101",
+      "001111000",
+      "011000110",
+      "011011001",
+      "011011110",
+      "100001100",
+      "100101001",
+      "111111001"
+    ],
+    "index": "100000000000000000000000000000000000000123",
+    "modulus": 65521,
+    "answer": 54545,
+    "state_count": 59,
+    "recurrence_order": 39,
+    "discovery_work": 127633,
+    "discovery_mcp_ms": 9.622,
+    "resolve_work": 474406,
+    "resolve_mcp_ms": 39.555,
+    "batch_results": [
+      {
+        "kind": "scalar",
+        "capability_id": "c2ee80d8195611d2a6d8c300415b15a17d04c125bcee09d99acf5cc2e8c36f7b",
+        "index": "100000000000000000000000000000000000000123",
+        "value": 54545
+      },
+      {
+        "kind": "scalar",
+        "capability_id": "c2ee80d8195611d2a6d8c300415b15a17d04c125bcee09d99acf5cc2e8c36f7b",
+        "index": "100000000000000000000000000000000000009440",
+        "value": 20427
+      },
+      {
+        "kind": "scalar",
+        "capability_id": "c2ee80d8195611d2a6d8c300415b15a17d04c125bcee09d99acf5cc2e8c36f7b",
+        "index": "100000000000000000000000000000000000018757",
+        "value": 26733
+      },
+      {
+        "kind": "scalar",
+        "capability_id": "c2ee80d8195611d2a6d8c300415b15a17d04c125bcee09d99acf5cc2e8c36f7b",
+        "index": "100000000000000000000000000000000000028074",
+        "value": 55531
+      },
+      {
+        "kind": "scalar",
+        "capability_id": "c2ee80d8195611d2a6d8c300415b15a17d04c125bcee09d99acf5cc2e8c36f7b",
+        "index": "100000000000000000000000000000000000037391",
+        "value": 29594
+      }
+    ],
+    "context_refs": [
+      {
+        "domain": "spatialgraph.compute",
+        "graph_commit": "c131dc5140b544e8e6e3ddab7fa7469aac9cf770b2cc2fa4c9b96456fd2434a16",
+        "element_id": "agent:episode:cloud-808f6284867600158a7af338ce1a6f7890d74d2d"
+      }
+    ]
+  },
+  "synthesis": {
+    "per_task_budget": {
+      "max_work": 4000,
+      "max_ms": 3000
+    },
+    "without_reuse_status": "unresolved",
+    "without_reuse_work": 3984,
+    "with_reuse_status": "verified",
+    "with_reuse_method": "indexed_residual_composition",
+    "with_reuse_work": 2206,
+    "initial_discovery_work": 24207,
+    "warm_proof_dependencies": [
+      "6194c72852fbfb4a1f532fee315527e9dc5d804a8365282b6c8eccaaf79f22cd",
+      "82153191812195c3a336c9378250cb1df9ad63e7f8d4c2a150b18906e4a60bad"
+    ]
+  },
+  "independent_verified_bundles": 10,
+  "independent_verified_claims": 11,
+  "local_registry_audit": {
+    "ok": true,
+    "verified": true,
+    "head": "17e05559f35d1c4803dd8d60be3e3aacf6a10814c508fed59fa0904127304b4b",
+    "capabilities": 5,
+    "dependencies": 3,
+    "verification": "local_revision_integrity_and_mathematical_semantics"
+  },
+  "limitations": [
+    "Synthetic mathematical tasks; no live LLM inference or quantum performance comparison",
+    "MCP round-trip times exclude external JavaScript audit, prior memory recall and model tokens",
+    "Caller-supplied OSG reference metadata is not authenticated by this service",
+    "Local SQLite capability graph, not native OSG storage or cloud deployment"
+  ]
+}

@@ -28,9 +28,16 @@ orbit; or goes above 1000 km.
 | `crew/osg_bridge.mjs` | Bridge to OSG Multi |
 | `setup-sim.ps1` | Fetches simulator v0.1.6a and builds the plugin |
 | `smoke.ps1`, `smoke.py` | Scripted simulator check, no agents (workflow `orbit-smoke`) |
-| `run.ps1` | Crew run |
+| `run.ps1` | Crew run (workflow `orbit-run`) |
 
-## Not in this repository
-The OSG Multi (0.4.0-compute.15) and OSG Compute (0.4.0-compute.17) runtimes are unreleased, so
-crew runs happen where those packages are available. `run.ps1` takes their folders as `-Multi` and
-`-Compute`.
+## OSG runtimes and data
+| Folder | What it is |
+|---|---|
+| `runtime/multi` | OSG Multi 0.4.0-compute.15 (Apache-2.0) |
+| `runtime/compute` | OSG Compute 0.4.0-compute.17 (Apache-2.0) |
+| `data` | OSG stores carried from run to run: notes, lessons, telemetry, compute registries |
+| `results/<run>` | Summary, crew log, telemetry and simulator log of each crew run |
+
+## Crew run
+Workflow `orbit-run` runs on manual dispatch, or when `runtime/`, `trigger` or the workflow
+changes on branch `orbit-test`. The short run uses 20 crew minutes with Granite thinking off.
