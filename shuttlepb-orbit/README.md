@@ -54,4 +54,4 @@ orbit; or goes above 1000 km.
 
 ## Crew run
 Workflow `orbit-run` runs on manual dispatch, or when `runtime/`, `trigger` or the workflow
-changes on branch `orbit-test`. The short run uses 10 crew minutes.
+changes on branch `orbit-test`. A push runs the full test: 335 crew minutes, stopping at orbit, with the OSG data kept between restarts and runs.
