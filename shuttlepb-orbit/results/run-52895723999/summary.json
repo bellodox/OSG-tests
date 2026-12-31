@@ -1,0 +1,121 @@
+{
+ "decisions": 44,
+ "system1_calls": 107,
+ "system1_choices": 3,
+ "escalations": 27,
+ "model_calls": 89,
+ "empty_replies": 0,
+ "tool_calls": 46592,
+ "tool_errors": 0,
+ "plans_created": 66,
+ "second_opinions": 22,
+ "system1_seconds": 143.56,
+ "refinements": 0,
+ "predicted_flights": 4227,
+ "restarts": 7,
+ "warnings": 13,
+ "checks": 675,
+ "calculations_reused": 2955,
+ "receipts_stored": 39835,
+ "best_alt_m": 25031.9,
+ "best_pe_km": -6312.03,
+ "orbit": false,
+ "physics": {
+  "steps_checked": 2168,
+  "explained_by_gravity_and_engines": 2003,
+  "other_force_up_to_km": 24.0,
+  "largest_other_force_m_s2_per_10km": {
+   "0": 12.78,
+   "20": 16.49,
+   "10": 16.76
+  }
+ },
+ "osg_notes_total": 2294,
+ "osg_streams": [
+  {
+   "runId": "check-52872990581",
+   "epoch": 1,
+   "samples": 112
+  },
+  {
+   "runId": "check-52872990581",
+   "epoch": 2,
+   "samples": 1
+  },
+  {
+   "runId": "run-52874456063",
+   "epoch": 1,
+   "samples": 40
+  },
+  {
+   "runId": "run-52877005949",
+   "epoch": 1,
+   "samples": 27
+  },
+  {
+   "runId": "run-52879828311",
+   "epoch": 1,
+   "samples": 5537
+  },
+  {
+   "runId": "run-52879828311",
+   "epoch": 2,
+   "samples": 2
+  },
+  {
+   "runId": "run-52885259237",
+   "epoch": 1,
+   "samples": 63
+  },
+  {
+   "runId": "run-52891215227",
+   "epoch": 1,
+   "samples": 1
+  },
+  {
+   "runId": "run-52894003732",
+   "epoch": 1,
+   "samples": 1
+  },
+  {
+   "runId": "run-52895723999",
+   "epoch": 1,
+   "samples": 45
+  },
+  {
+   "runId": "run-52895723999",
+   "epoch": 2,
+   "samples": 43
+  },
+  {
+   "runId": "run-52895723999",
+   "epoch": 3,
+   "samples": 639
+  },
+  {
+   "runId": "run-52895723999",
+   "epoch": 4,
+   "samples": 11916
+  },
+  {
+   "runId": "run-52895723999",
+   "epoch": 5,
+   "samples": 135
+  },
+  {
+   "runId": "run-52895723999",
+   "epoch": 6,
+   "samples": 56
+  },
+  {
+   "runId": "run-52895723999",
+   "epoch": 7,
+   "samples": 5070
+  },
+  {
+   "runId": "run-52895723999",
+   "epoch": 8,
+   "samples": 42
+  }
+ ]
+}
