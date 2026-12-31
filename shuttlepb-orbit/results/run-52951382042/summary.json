@@ -1,0 +1,63 @@
+{
+ "decisions": 48,
+ "system1_calls": 25,
+ "system1_choices": 5,
+ "escalations": 6,
+ "model_calls": 16,
+ "empty_replies": 0,
+ "tool_calls": 13138,
+ "tool_errors": 0,
+ "plans_created": 13,
+ "second_opinions": 2,
+ "system1_seconds": 74.49,
+ "refinements": 0,
+ "predicted_flights": 59,
+ "restarts": 4,
+ "warnings": 6,
+ "checks": 141,
+ "calculations_reused": 56,
+ "receipts_stored": 6755,
+ "best_alt_m": 999824.9,
+ "best_pe_km": 201.0,
+ "orbit": false,
+ "physics": {
+  "steps_checked": 5805,
+  "explained_by_gravity_and_engines": 5470,
+  "other_force_up_to_km": 74.5,
+  "largest_other_force_m_s2_per_10km": {
+   "0": 123.85,
+   "50": 2.49,
+   "60": 2.82,
+   "70": 0.45,
+   "10": 31.49
+  }
+ },
+ "osg_notes_total": 736,
+ "osg_streams": [
+  {
+   "runId": "run-52951382042",
+   "epoch": 1,
+   "samples": 198
+  },
+  {
+   "runId": "run-52951382042",
+   "epoch": 2,
+   "samples": 1733
+  },
+  {
+   "runId": "run-52951382042",
+   "epoch": 3,
+   "samples": 1837
+  },
+  {
+   "runId": "run-52951382042",
+   "epoch": 4,
+   "samples": 1727
+  },
+  {
+   "runId": "run-52951382042",
+   "epoch": 5,
+   "samples": 514
+  }
+ ]
+}
