@@ -264,9 +264,15 @@ class Crew:
                     self.log({"decision_error": repr(e)})
                 self.history.append(obs)
                 c = self.command
-                (self.io / "cmd.txt").write_text(" ".join(str(x) for x in (
+                (self.io / "cmd.tmp").write_text(" ".join(str(x) for x in (
                     obs["seq"], c["pitch_deg"], c["heading_deg"], c["main"], c["hover"], c["hold_s"],
                     c["cut_ap_km"], c["cut_pe_km"])))
+                for _ in range(50):        # the plugin may hold the old file for a moment
+                    try:
+                        (self.io / "cmd.tmp").replace(self.io / "cmd.txt")
+                        break
+                    except PermissionError:
+                        time.sleep(0.02)
                 self.stats["decisions"] += 1
                 self.log({"obs": obs, "command": c})
                 print(f'#{obs["seq"]} a{obs["attempt"]} alt {obs["alt_m"]:.0f} m pe {obs["pe_km"]:.0f} km '

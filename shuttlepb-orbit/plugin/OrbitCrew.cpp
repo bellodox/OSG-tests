@@ -109,7 +109,8 @@ private:
     const std::string obs = io + "/obs.json", tmp = io + "/obs.tmp", in = io + "/cmd.txt";
     const std::string s = state(simt);
     if (FILE* f = fopen(tmp.c_str(), "w")) { fputs(s.c_str(), f); fclose(f); }
-    MoveFileExA(tmp.c_str(), obs.c_str(), MOVEFILE_REPLACE_EXISTING);
+    for (int i = 0; i < 50 && !MoveFileExA(tmp.c_str(), obs.c_str(), MOVEFILE_REPLACE_EXISTING); ++i)
+      Sleep(20);   // the reader may hold the old file for a moment
     lastReason.clear();
     const ULONGLONG t0 = GetTickCount64();
     bool got = false;
