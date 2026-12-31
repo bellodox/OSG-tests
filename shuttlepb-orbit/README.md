@@ -39,6 +39,7 @@ simulator yet. Its first check run (52994417909) got the low side to -42 km.
 - **Forecast:** `crew/predict.py`, with drag and lift scaled by what flights measured. Its error has not been
   measured. It is a forecast, never evidence.
 - **Training Laya:** her decision layers are retrained between flights (`crew/learn_laya.py`, encoder frozen).
+  A result that answers at random is not taken. On the 21 examples of the first check run that happened.
 - **Orbit:** low side over 200 km and peak under 990 km.
 - **Progress while running:** branch `orbit-progress`, file `shuttlepb-orbit/progress.txt`. Each line of
   `results/<run>/flights.jsonl` tells how a flight ended, its score, whether it was live, its simulated seconds

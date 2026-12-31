@@ -4,7 +4,7 @@
 small enough to keep in the repository for later runs.
 
 usage: learn_laya.py examples.jsonl output_model_dir heads.safetensors"""
-import shutil, sys, time
+import shutil, sys, time, warnings
 from pathlib import Path
 
 BASE = "convaiinnovations/laya-multilingual"
@@ -35,9 +35,15 @@ def main(examples, out, heads):
     start = str(base_dir())
     if Path(heads).exists():                       # continue from what is already learned
         start = str(merge(heads, Path(out + "-start")))
-    summary = finetune(examples, start, out, config=TrainConfig(
-        epochs=2, micro_batch=4, grad_accum=2, head_lr=1e-4, freeze_encoder=True, calib_max=16), device="cpu")
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        summary = finetune(examples, start, out, config=TrainConfig(
+            epochs=2, micro_batch=4, grad_accum=2, head_lr=1e-4, freeze_encoder=True, calib_max=16), device="cpu")
     print(summary)
+    if any("collapsed" in str(w.message) for w in caught):    # it would answer at random: keep the model in use
+        print(f"not taken: predictions collapsed to the class prior; training took {time.time() - began:.0f} s")
+        shutil.rmtree(out + "-start", ignore_errors=True)
+        sys.exit(3)
     weights = load_file(str(Path(out) / "model.safetensors"))
     trained = {k: v.contiguous() for k, v in weights.items() if not k.startswith("encoder.")}
     size = sum(v.numel() * v.element_size() for v in trained.values())
