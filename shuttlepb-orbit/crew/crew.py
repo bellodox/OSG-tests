@@ -58,6 +58,8 @@ PLAN_HELP = """A stage in `blocks` was flown in the simulator and worked. To fly
 failed (what went wrong), because (why it happened), change (what this plan does differently).
 `calculated` lists whole climbs that OSG calculations forecast to reach orbit from here: to fly one,
 write its write_stages as your stages; you may also change or mix them.
+hold_altitude CANNOT take off: on the pad it keeps the ship on the ground. Never use it in the first
+stage from the pad; use mode hold there.
 Write one plan as JSON. Use "vary" for up to 3 values you are unsure of: give stage
 number (from 1), field (pitch0, pitch1, ramp_s or value) and a low and high bound. OSG calculations
 will try many values inside your bounds, so choose the structure and sensible bounds; do not
@@ -287,6 +289,7 @@ skill | stages that worked in the simulator (tested blocks), their start state, 
 revision | why a plan was revised: what failed, why, what was changed | do not repeat a change that did not help
 plan, flight | plans and what each reached | to fly or improve the best one
 rejected | plans whose forecast missed orbit | do not propose them again
+review | the commander's advice on a calculated climb while it flew | before replanning
 reasoning, note | the commander's reasoning; specialists' objections | to see why a plan was chosen or doubted
 air_steady | drag and lift the simulator reported in steady flight vs the forecast model, per 5 km band | to forecast
 candidates | climbs calculated to reach orbit from a state | to choose from instead of calculating
@@ -420,6 +423,7 @@ class Crew:
         self.prev = None               # previous observation of this attempt
         self.muted = {}                # warning -> (sim time until which it stays quiet, next quiet gap)
         self.planned_t = -1e9          # sim time of the last plan made in the air
+        self.reviewer = None           # the commander's review running beside the flight
         self.coasting = None           # problem waiting for the ship to move before planning again
         self.flights = {}              # plan id -> flown value choices this run
         self.air_table = {}              # measured drag and lift by altitude, from all flights
@@ -1029,6 +1033,7 @@ class Crew:
                                 "previous_runs": previous, "similar_past": self.similar(obs),
                                 "rejected": [n["text"][:250] for n in self.notes("rejected", 2)],
                                 "lessons": self.lessons(problem),
+                                "review": [n["text"][:300] for n in self.notes("review", 1)],
                                 "findings": found})
         task = (f"{situation}\nYou are the commander and pilot. Write the flight plan that starts from the state in "
                 "`now`. Answer with the plan JSON only.")
@@ -1133,7 +1138,7 @@ class Crew:
         self.debrief()
 
     # ---- calculated climbs ------------------------------------------------------
-    def candidates(self, obs):
+    def candidates(self, obs, skip=()):
         """A grid of pitch profiles flown in the forecast from here. Those that end in orbit after a coast
         and a burn are offered to the commander, stage by stage, as blocks it can use."""
         factors = predict.air_factors(self.air_table)
@@ -1142,6 +1147,8 @@ class Crew:
                                               obs, air)[0][-1]
         climbs = []
         for p0, p1, ramp in itertools.product((80, 60, 45, 30, 20), (20, 10, 5, 0, -5, -10), (60, 120, 200)):
+            if f"{p0} to {p1} over {ramp} s" in skip:
+                continue
             stages = lead + [stage(1, 0, p0, p1, ramp, "apoapsis_km", 201)]
             end = fly(stages, factors)
             if end["event"] == "apoapsis_reached" and end["vspeed"] > -20:
@@ -1231,12 +1238,72 @@ class Crew:
         return (last["event"] != "hits_ground" and max(last["ap_km"], last["pe_km"]) >= 200
                 and all(x[2] >= floor for x in path))
 
+    def calculated_climb(self, problem, obs):
+        """From the pad: when a calculated climb reaches orbit, System 1 picks one and it flies at once,
+        without waiting for a model plan. A climb that was already flown is not offered again."""
+        prefix = "calculated climb "
+        flown = {p["why"][len(prefix):] for p in self.plans().values()
+                 if p["why"].startswith(prefix) and any(f["ended"] != "time_up" for f in p["flown"])}
+        offered, shown = self.candidates(obs, flown)
+        if not shown:
+            return None
+        criteria = {c["candidate"]: f'climb pitch {c["climb_pitch"]}, forecast orbit {c["forecast_pe_km"]:.0f} by '
+                    f'{c["forecast_ap_km"]:.0f} km, {c["fuel_left_kg"]:.0f} kg fuel left'
+                    + (", orbits even if the measured air is wrong" if c["also_orbit_without_measured_air"] else "")
+                    for c in shown}
+        pick = self.system1({"problem": problem, "telemetry": json.dumps(brief(obs))},
+                            "Which calculated climb should fly now?", criteria)
+        chosen_one = next((c for c in shown if c["candidate"] == pick), shown[0])
+        self.stats["plans_created"] += 1
+        plan = {"id": f'climb-{self.a.run[-5:]}-{self.stats["plans_created"]}', "name": "climb",
+                "why": prefix + chosen_one["climb_pitch"], "vary": [],
+                "stages": [offered[x["use"]] for x in chosen_one["write_stages"]]}
+        tried = self.rehearse(plan, obs)
+        if not tried or tried[0] <= 0 or not lifts(obs, tried[3]):
+            return None
+        r = self.note("navigator", "plan", json.dumps({**plan, "problem": problem[:200], "on_pad": obs["landed"]},
+                                                      separators=(",", ":")))
+        plan.update(elementId=r.get("elementId"), version=r.get("version"), flown=[])
+        if self.plan:
+            was = self.plan["record"]["id"]
+            self.revise(plan["id"], was, problem, {"failed": problem[:160],
+                        "because": f"plan {was} did not reach orbit in the simulator"[:160],
+                        "change": f'fly {plan["why"]}, not flown before'[:160]}, "forecast reaches orbit")
+        self.record("harness", "plan_choice", "laya" if pick else "rule", {"plan": plan, "offered": criteria},
+                    {"picked": chosen_one["candidate"], "values": tried[1], "end": tried[2][-1], "score": tried[0]})
+        self.log({"plan": plan, "picked_by": "system1" if pick else "rule", "predicted_end": tried[2][-1]})
+        self.stats["system1_choices"] += bool(pick)
+        policy = self.start_plan(plan, tried, obs)
+        self.review(plan, tried, obs)
+        return policy
+
+    def review(self, plan, tried, obs):
+        """The commander looks at the climb while it flies; its advice is read at the next replan."""
+        task = (json.dumps({"now": brief(obs), "flying_now": plan["stages"], "forecast_end": brief(tried[2][-1])},
+                           separators=(",", ":"))
+                + "\nYou are the commander. This calculated climb is flying now. In under 80 words: what to watch "
+                "on the instruments, and what to change if it fails.")
+
+        def work():
+            try:
+                text = self.llm(task, 200, False)
+                self.note("commander", "review", json.dumps({"run": self.a.run, "plan": plan["id"],
+                                                             "advice": text.strip()[:600]}))
+            except Exception as e:
+                self.log({"review_error": repr(e)})
+        self.reviewer = threading.Thread(target=work, daemon=True)
+        self.reviewer.start()
+
     def next_plan(self, problem, obs, attempt, fresh):
         """Refine a known plan by calculation, or escalate to System 2."""
         if not fresh:
             policy = self.calculated_finish(obs)
             if policy:
                 return policy, "calculation"
+        if fresh:
+            policy = self.calculated_climb(problem, obs)
+            if policy:
+                return policy, "system1+calculation"
         if fresh:                                            # on the pad: known plans can be reused
             options = {}
             known = list(self.plans().items())
@@ -1440,6 +1507,8 @@ class Crew:
         self.ingest()
         if seen:
             self.end_flight("time_up", self.obs)
+        if self.reviewer:
+            self.reviewer.join(180)
         self.stats["physics"] = self.physics()
         self.save_air(1)
         while self.receipts:

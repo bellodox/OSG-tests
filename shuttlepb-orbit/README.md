@@ -12,6 +12,13 @@ periapsis of at least 200 km with engines off, within 6 hours of wall-clock time
 - A stage that does not move on the ground for 20 s ends.
 
 ## Calculated climbs and the final burn
+
+**From the pad** the calculated climbs come first. When at least one is forecast to reach orbit, System 1
+(Laya) picks one and System 0 flies it at once, without waiting for a model plan; stored plans are not
+rechecked then. The commander reviews the climb in the background while it flies, and its advice is read at
+the next replan. A climb that was already flown is not offered again. If no climb reaches orbit, planning
+goes as before: stored plans, then the commander. `hold_altitude` cannot take off, and the commander's
+instructions say so.
 Before the commander plans, a grid of 90 pitch profiles is run through the forecast. Up to three that reach orbit are offered as blocks; the commander chooses, changes or ignores them. A plan that climbs far enough but lacks the last burn gets a calculated coast and prograde burn. These are forecasts; only the simulator decides.
 
 ## Replay
@@ -115,3 +122,7 @@ The `guide` record lists every kind, what it answers and when to use it.
 The commander's prompt says why to use this memory and receives the relevant records; System 1 picks what each specialist looks up.
 
 Another setup reads them with `node crew/osg_bridge.mjs <osg-multi dir> data/multi` (one JSON request per line, e.g. `{"op":"notes","kind":"air_steady","limit":1}`). Compute runs are read with OSG Multi's `verifyRuns`, `exportRun` and `findExactReceipts`, with `openAssets("data/multi")`.
+
+## Stored data set aside
+`data-faulty-runs/` holds the OSG store of the runs flown before 2026-12-31, while the harness had control,
+forecast and planning faults. It is not loaded. `data/` started empty again with the run of 2026-12-31.
