@@ -11,10 +11,13 @@ Calculations carry the rest: predict.py tries the values inside those ranges, ev
 Compute server bounds a share of the chosen flight, and drag is recalibrated from each real flight.
 OSG Multi keeps knowledge, manual, policies, plans, predictions, evidence, calibration and lessons.
 Predictions are never evidence: only the simulator decides."""
-import argparse, itertools, json, math, re, subprocess, sys, threading, time, urllib.request
+import argparse, itertools, json, math, os, re, subprocess, sys, threading, time, urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from fractions import Fraction
 from pathlib import Path
 
+import calc
+import physics
 import predict
 
 MISSION = """MISSION: fly ShuttlePB PB-01 from the pad at Cape Canaveral to an Earth orbit with
@@ -39,7 +42,10 @@ While a stage flies, the instruments are checked every 20 s (60 s when coasting)
 (pushed west, periapsis falling under thrust, falling into the air, high air pressure, short of fuel)
 you are asked for a new plan from that moment, as often as needed.
 The flight restarts on the pad, with all knowledge kept, when the ship tips over, hits the ground
-over 10 m/s, lands again after 60 s, empties its tanks out of orbit, or passes 1000 km."""
+over 10 m/s, lands again after 60 s, empties its tanks out of orbit, or passes 1000 km.
+`osg_compute` in your input is calculated exactly from the instruments: the apoapsis you are heading
+to, the speed still to add there to reach orbit, its fuel and burn time, and when to start it. Its
+`physics` part tells from flown steps up to which altitude the air still pushed on the ship."""
 
 PLAN_HELP = """Write one plan as JSON. Use "vary" for up to 3 values you are unsure of: give stage
 number (from 1), field (pitch0, pitch1, ramp_s or value) and a low and high bound. OSG calculations
@@ -171,6 +177,36 @@ def http_json(url, body, timeout):
         return json.load(r)
 
 
+class Record:
+    """The full log: every call of System 0, 1, 2 and OSG with its complete input and output."""
+    def __init__(self, path):
+        self.f, self.lock, self.n = open(path, "a", encoding="utf-8"), threading.Lock(), 0
+
+    def __call__(self, system, call, agent, given, got, seconds=None):
+        with self.lock:
+            self.n += 1
+            self.f.write(json.dumps({"n": self.n, "at": round(time.time(), 3), "system": system, "call": call,
+                                     "agent": agent, "seconds": seconds, "input": given, "output": got},
+                                    separators=(",", ":"), default=str) + "\n")
+            self.f.flush()
+
+
+class Store:
+    """The OSG Multi bridge, with every request and reply written to the full log."""
+    def __init__(self, lines, record):
+        self.io, self.record = lines, record
+
+    def ask(self, obj):
+        t = time.time()
+        r = self.io.ask(obj)
+        given = obj
+        if obj["op"] == "telemetry":                 # the samples themselves are in samples.jsonl
+            given = {**obj, "samples": {"count": len(obj["samples"]), "first": obj["samples"][0]["t"],
+                                        "last": obj["samples"][-1]["t"]}}
+        self.record("osg_multi", obj["op"], obj.get("actor"), given, r, round(time.time() - t, 4))
+        return r
+
+
 class Lines:
     """A child process that answers one JSON line per JSON line."""
     def __init__(self, argv):
@@ -225,8 +261,16 @@ class Crew:
         self.out = Path(a.out)
         self.out.mkdir(parents=True, exist_ok=True)
         here = Path(__file__).parent
-        self.osg = Lines(["node", str(here / "osg_bridge.mjs"), a.multi, str(Path(a.data) / "multi")])
-        ready = self.osg.read()
+        self.record = Record(self.out / "calls.jsonl")
+        self.record("harness", "start", None, {"run": a.run, "code": os.environ.get("GITHUB_SHA"),
+                    "compute": str(a.compute), "multi": str(a.multi), "minutes": a.minutes}, None)
+        lines = Lines(["node", str(here / "osg_bridge.mjs"), a.multi, str(Path(a.data) / "multi")])
+        ready = lines.read()
+        self.osg = Store(lines, self.record)
+        self.unchecked, self.last_sample = [], None      # flown steps waiting for the physics check
+        self.air = {"steps_checked": 0, "explained_by_gravity_and_engines": 0, "other_force_up_to_km": 0.0,
+                    "largest_other_force_m_s2_per_10km": {}}
+        self.lock = threading.Lock()
         print("OSG notes carried in:", ready["notes"], flush=True)
         (Path(a.data) / "compute").mkdir(parents=True, exist_ok=True)
         self.compute = {n: Compute(Path(a.compute), Path(a.data) / "compute" / f"{n}.sqlite")
@@ -273,6 +317,7 @@ class Crew:
         self.seed_manual(here.parent / "simulator-manual.md")
         # the shared text is read by Granite once, before the first decision
         self.shared = f"{MISSION}\nFLIGHT MANUAL:\n{self.manual()}\n{PLAN_HELP}"
+        self.record("system2", "shared_prompt", None, self.shared, None)
         self.llm("Reply with OK.", 4, False)
 
     def log(self, entry):
@@ -359,15 +404,60 @@ class Crew:
                 f'{f["best_pe_km"]} km, ended {f["ended"]} in stage {f["stage"]}')
 
     # ---- calculations -----------------------------------------------------------
+    def compute_call(self, agent, tool, args):
+        """Every OSG Compute call goes through here, so each one is logged."""
+        t = time.time()
+        r = self.compute[agent].call(tool, args)
+        self.record("compute", tool, agent, args, r, round(time.time() - t, 4))
+        with self.lock:
+            self.stats["tool_calls"] += 1
+            if not isinstance(r, dict) or r.get("error") or r.get("ok") is False:
+                self.stats["tool_errors"] += 1
+        return r
+
+    def finishing(self, agent, h, vr, vt, mass, fuel):
+        """calc.finish with `agent`'s OSG Compute server doing the arithmetic."""
+        def ev(coefficients, x):
+            pair = lambda v: [str(v.numerator), str(v.denominator)]
+            r = self.compute_call(agent, "osg_interval", {"coefficients": [pair(Fraction(c)) for c in coefficients],
+                                                          "domain": [pair(Fraction(x)), pair(Fraction(x))]})
+            try:
+                low = r["receipt"]["body"]["bounds"][0]
+            except (KeyError, TypeError):            # recorded; the flight must not stop over one call
+                self.log({"compute_error": r, "evaluated": "locally"})
+                return sum(Fraction(c) * Fraction(x) ** i for i, c in enumerate(coefficients))
+            return Fraction(int(low[0]), int(low[1]))
+        return calc.finish(ev, h, vr, vt, mass, fuel)
+
+    def finishing_from(self, agent, state):
+        """The same from an observation or a forecast state: orbital speed split into climb and level."""
+        h, vr = state["alt_m"], state["vspeed"]
+        if state.get("orb_speed"):
+            vt = math.sqrt(max(0.0, state["orb_speed"] ** 2 - vr ** 2))
+        else:
+            vt = state.get("veast", state["hspeed"]) + predict.SPIN * (predict.RE + h) / predict.RE
+        return self.finishing(agent, h, vr, vt, state.get("mass_kg", predict.EMPTY + state["fuel_kg"]), state["fuel_kg"])
+
     def rehearse(self, plan, obs):
-        """Predict every value choice inside the plan's own bounds. Best not yet flown first."""
+        """Forecast every value choice inside the plan's own bounds; the four agents' OSG Compute
+        servers calculate in parallel where each one ends up. Best not yet flown first."""
         flown = [f["values"] for f in plan.get("flown", [])] + self.flights.get(plan["id"], [])
-        tried = []
+        flights = []
         for values in variants(plan):
             ends, path = predict.fly(to_policies(plan, values), obs, self.drag)
             self.stats["predicted_flights"] += 1
             if values not in flown:
-                tried.append((predict.score(ends[-1]), values, ends, path))
+                flights.append((values, ends, path))
+
+        def share(k):
+            out = []
+            for values, ends, path in flights[k::4]:
+                f = self.finishing_from(AGENTS[k], ends[-1])
+                ground = math.hypot(ends[-1]["hspeed"], ends[-1]["vspeed"])
+                out.append((calc.score(ends[-1], f, ground), values, ends, path, f))
+            return out
+        with ThreadPoolExecutor(4) as pool:
+            tried = [x for part in pool.map(share, range(4)) for x in part]
         return max(tried, key=lambda x: x[0]) if tried else None
 
     def certify(self, path):
@@ -382,7 +472,7 @@ class Crew:
 
         def work(item):
             k, (coefficients, span) = item
-            r = self.compute[AGENTS[k % 4]].call("osg_interval", {
+            r = self.compute_call(AGENTS[k % 4], "osg_interval", {
                 "coefficients": [rational(c) for c in coefficients], "domain": [["0", "1"], rational(span)]})
             return r
 
@@ -390,9 +480,7 @@ class Crew:
             return [work((i, p)) for i, p in enumerate(pieces) if i % 4 == k]
         with ThreadPoolExecutor(4) as pool:
             group = [r for part in pool.map(share, range(4)) for r in part]
-        self.stats["tool_calls"] += len(group)
         bad = [r for r in group if not isinstance(r, dict) or r.get("error") or r.get("ok") is False]
-        self.stats["tool_errors"] += len(bad)
         if bad:
             self.log({"compute_error": bad[0]})
         ids = [r["receipt"]["id"] for r in group if isinstance(r, dict) and isinstance(r.get("receipt"), dict)]
@@ -426,6 +514,8 @@ class Crew:
             r = self.laya.predict(state, {"q": {"type": "choice", "instructions": instructions, "criteria": criteria}})
             self.stats["system1_calls"] += 1
             self.stats["system1_seconds"] = round(self.stats["system1_seconds"] + time.time() - t, 2)
+            self.record("system1", "laya", state.get("role"), {"state": state, "instructions": instructions,
+                        "criteria": criteria}, r, round(time.time() - t, 3))
             return r["answers"]["q"]["choice"]
         except Exception as e:
             self.log({"laya_error": repr(e)})
@@ -483,6 +573,10 @@ class Crew:
         if not text.strip():
             self.stats["empty_replies"] += 1
         timings = r.get("timings") or {}
+        self.record("system2", "granite", None, {"task": task, "max_tokens": max_tokens, "thinking": think,
+                    "schema": bool(schema), "system": "the shared_prompt record"},
+                    {"thought": thought, "reply": text, "finish": choice.get("finish_reason"), "timings": timings},
+                    round(time.time() - t, 1))
         self.log({"llm_seconds": round(time.time() - t, 1), "thinking": think, "finish": choice.get("finish_reason"),
                   "read": timings.get("prompt_n"), "reused": timings.get("cache_n"), "written": timings.get("predicted_n"),
                   "tokens_per_s": timings.get("predicted_per_second"), "thought": thought[-1500:], "reply": text[-2500:]})
@@ -508,11 +602,70 @@ class Crew:
             if not s["landed"]:
                 self.stats["best_pe_km"] = max(self.stats["best_pe_km"], s["pe_km"])
         for attempt, samples in by_attempt.items():
+            for s in samples:
+                if self.last_sample and self.last_sample["attempt"] == s["attempt"]:
+                    self.unchecked.append((self.last_sample, s))
+                self.last_sample = s
             for i in range(0, len(samples), 1000):
                 r = self.osg.ask({"op": "telemetry", "run": self.a.run, "attempt": attempt,
                                   "samples": samples[i:i + 1000]})
                 if not r["ok"]:
                     self.log({"osg_error": r["error"]})
+
+    def calculations(self, obs):
+        """Navigator: where the ship is heading now. Historian: what earlier flights still lacked at
+        their end. Both calculate at once; the engineer then puts fuel and timing on the result."""
+        def now():
+            return None if obs["landed"] else self.finishing_from("navigator", obs)
+
+        def earlier():
+            out = []
+            for n in self.notes("flight", 40)[-4:]:
+                flight = json.loads(n["text"])
+                end = flight.get("end") or {}
+                if "fuel_kg" in end and "vspeed" in end:
+                    out.append({"plan": flight["plan"], **self.finishing_from("historian", end)})
+            return out
+        with ThreadPoolExecutor(3) as pool:
+            a, b, c = pool.submit(now), pool.submit(earlier), pool.submit(self.physics)
+            here, before, air = a.result(), b.result(), c.result()
+        if here and here.get("apoapsis_reaches_200km") and here["finishing_burn_m_s"] > calc.SHORT_BURN:
+            here["note"] = ("too much for one burn at apoapsis: keep gaining eastward speed; this figure "
+                            "does not count the fall during a long burn")
+        elif here and here.get("apoapsis_reaches_200km"):
+            here["seconds_to_apoapsis"] = round(obs.get("apt_s", -1))
+            here["start_burn_at_time_to_apoapsis_s"] = round(here["burn_seconds"] / 2)
+            here["how"] = ("coast with engines off until time_to_apoapsis_s is that value, then mode prograde, "
+                           "main 1 until periapsis_km 201")
+        if here:
+            self.note("engineer", "finding", json.dumps({"calculated_now": here})[:2900])
+        return {"now": here, "earlier_flights": before,
+                "physics": air if air["steps_checked"] else None}
+
+    def physics(self):
+        """Engineer: OSG Compute checks every step flown since the last time. Where gravity and the
+        engines do not explain a step, the air or something else pushed the ship, and by how much."""
+        todo, self.unchecked = self.unchecked, []
+        for a, b in todo:
+            c = physics.certificate(a, b)
+            if not c:
+                continue
+            r = self.compute_call("engineer", "osg_cert_check", {"certificate": c})
+            check = r.get("check") if isinstance(r, dict) else None
+            if not check:
+                continue
+            self.air["steps_checked"] += 1
+            if check["ok"]:
+                self.air["explained_by_gravity_and_engines"] += 1
+            elif "rocket_equation" in check["failed"]:
+                km = a["alt_m"] / 1000
+                band, size = str(int(km // 10 * 10)), round(physics.unexplained(a, b, check), 2)
+                table = self.air["largest_other_force_m_s2_per_10km"]
+                table[band] = max(size, table.get(band, 0.0))
+                self.air["other_force_up_to_km"] = max(round(km, 1), self.air["other_force_up_to_km"])
+        if todo:
+            self.note("engineer", "physics", json.dumps(self.air)[:2900])
+        return self.air
 
     def finding(self, name, obs, attempt, last, problem):
         """What each agent works out from OSG without Granite."""
@@ -552,7 +705,8 @@ class Crew:
         last = self.plan
         with ThreadPoolExecutor(3) as pool:
             found = dict(zip(ROLES, pool.map(lambda n: self.finding(n, obs, attempt, last, problem), ROLES)))
-        situation = json.dumps({"now": brief(obs), "problem": problem, "findings": found}, separators=(",", ":"))[:6000]
+        situation = json.dumps({"now": brief(obs), "problem": problem, "osg_compute": self.calculations(obs),
+                                "findings": found}, separators=(",", ":"))[:6000]
         task = (f"{situation}\nYou are the commander and pilot. Write the flight plan that starts from the state in "
                 "`now`. Answer with the plan JSON only.")
         best = None
@@ -573,10 +727,13 @@ class Crew:
             if not best or tried[0] > best[1][0]:
                 best = (plan, tried)
             self.log({"plan": plan, "best_values": tried[1], "predicted_end": tried[2][-1], "score": round(tried[0], 1)})
+            self.record("harness", "plan_choice", "commander", {"plan": plan, "choices": len(variants(plan))},
+                        {"values": tried[1], "end": tried[2][-1], "osg_compute": tried[4], "score": tried[0]})
             if best[1][0] > 0:                               # the forecast reaches orbit
                 break
             task += (f"\nYour plan {json.dumps(plan['stages'])} was calculated with {len(variants(plan))} value choices. "
-                     f"Best forecast, stage by stage: {json.dumps(tried[2])}. It does not reach orbit.")
+                     f"Best forecast, stage by stage: {json.dumps(tried[2])}. It does not reach orbit. "
+                     f"OSG Compute on its end state: {json.dumps(tried[4])}.")
             if attempt_no == 0:
                 task += f"\nAdvice: {self.second_opinion(task, problem, obs)}\nWrite a better plan."
         return best
@@ -584,10 +741,10 @@ class Crew:
     # ---- one decision ----------------------------------------------------------
     def start_plan(self, plan, tried, obs):
         """Store forecast and stage policies in OSG, then hand the first stage to System 0."""
-        value, values, ends, path = tried
+        value, values, ends, path, at_end = tried
         bounds = self.certify(path)
         self.note("engineer", "prediction", json.dumps({"plan": plan["id"], "values": values, "score": round(value, 1),
-                  "drag": self.drag, "end": ends[-1], **bounds}, separators=(",", ":")))
+                  "drag": self.drag, "end": ends[-1], "osg_compute": at_end, **bounds}, separators=(",", ":")))
         requires = [{"elementId": plan["elementId"], "version": plan["version"]}] if plan.get("elementId") else []
         policies = []
         for p in to_policies(plan, values):
@@ -668,6 +825,14 @@ class Crew:
             found.append(("falling", f'falling into the air: altitude {obs["alt_m"] / 1000:.0f} km, vspeed {obs["vspeed"]:.0f} m/s'))
         if obs["dynp_pa"] > 60000:
             found.append(("pressure", f'air pressure is dangerous: {obs["dynp_pa"] / 1000:.0f} kPa'))
+        apt = obs.get("apt_s", -1)
+        burning_up = obs["main"] > 0 and obs["pe_km"] > prev["pe_km"]
+        if 200 <= obs["ap_km"] < 1000 and 0 <= apt <= 600 and obs["vspeed"] > -50 and not burning_up:
+            f = self.finishing_from("navigator", obs)
+            if (f.get("apoapsis_reaches_200km") and 0 < f["finishing_burn_m_s"] <= calc.SHORT_BURN
+                    and apt <= f["burn_seconds"] / 2 + 120):
+                found.append(("finish", f'apoapsis in {apt:.0f} s: a prograde burn of {f["finishing_burn_m_s"]:.0f} m/s '
+                                        f'({f["burn_seconds"]:.0f} s, {f["burn_fuel_kg"]:.0f} kg) raises periapsis to 200 km'))
         if obs["fuel_kg"] < need:
             found.append(("fuel", f'fuel {obs["fuel_kg"]:.0f} kg is less than the {need:.0f} kg still needed for orbit'))
         for key, text in found:
@@ -733,7 +898,9 @@ class Crew:
         return self.next_plan(reason, obs, attempt, False)
 
     def answer(self, seq, policy):
-        (self.io / "cmd.tmp").write_text(command_line(seq, policy))
+        line = command_line(seq, policy)
+        self.record("system0", "command", None, self.obs, {"policy": policy, "line": line})
+        (self.io / "cmd.tmp").write_text(line)
         for _ in range(50):                        # the plugin may hold the old file for a moment
             try:
                 (self.io / "cmd.tmp").replace(self.io / "cmd.txt")
@@ -754,6 +921,7 @@ class Crew:
                 time.sleep(0.2)
                 continue
             seen = obs["seq"]
+            self.obs = obs
             self.ingest()
             restarted = obs["attempt"] != attempt
             if restarted:
@@ -773,7 +941,7 @@ class Crew:
                 self.close_flight(obs, attempt)
                 self.stats["restarts"] += obs["attempt"] - attempt
                 attempt = obs["attempt"]
-            if obs["pe_km"] >= 200 and obs["main"] == 0 and obs["hover"] == 0:
+            if obs["pe_km"] >= 200 and obs["ap_km"] < 1000 and obs["main"] == 0 and obs["hover"] == 0:
                 self.stats["orbit"] = True
                 if self.plan:
                     self.note("historian", "flight", json.dumps({"plan": self.plan["record"]["id"], "values": self.plan["values"],
@@ -792,6 +960,7 @@ class Crew:
             print(f'#{obs["seq"]} a{attempt} {obs["event"]} alt {obs["alt_m"]:.0f} m ap {obs["ap_km"]:.1f} km '
                   f'-> {policy["name"]} ({source})', flush=True)
         self.ingest()
+        self.stats["physics"] = self.physics()
         self.stats["osg_notes_total"] = self.osg.ask({"op": "notes", "limit": 1})["total"]
         self.stats["osg_streams"] = self.osg.ask({"op": "streams"}).get("streams")
         (self.out / "summary.json").write_text(json.dumps(self.stats, indent=1))

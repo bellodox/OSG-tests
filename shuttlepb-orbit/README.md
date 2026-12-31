@@ -10,6 +10,22 @@ Each attempt is recorded with the simulator's flight recorder. Unpack `results/r
 copy its `Flights` and `Scenarios` folders into the simulator folder and start a scenario under
 `Playback`.
 
+## Calculations (OSG Compute)
+
+Every agent has its own OSG Compute server (`osg_interval`, exact rationals, `crew/calc.py`).
+
+- Choosing a plan: for every value choice of a plan, the four servers calculate in parallel where the forecast ends: apoapsis, finishing burn, fuel left. This decides which choice flies.
+- Before a plan: the navigator calculates from the live instruments, the historian what earlier flights still lacked; the commander gets both.
+- In flight: when a short finishing burn is due, the crew gets a warning with its size.
+
+- Physics check of flown data: the engineer's server checks each telemetry step (`osg_cert_check`, `plausibility_step`, `crew/physics.py`). Steps that gravity and the engines do not explain show where the air still acts, and how strongly.
+
+The forecast that produces each end state is plain Python (`crew/predict.py`). Compute evaluates formulas and checks flown steps; it has no flight simulator.
+
+## Full log
+
+Every run writes `calls-*.jsonl.gz` to its results folder: each call of System 0, 1 and 2, OSG Multi and OSG Compute with complete input and output, in order. Telemetry samples are in `samples.jsonl.tar.gz`; the log records their count.
+
 ## Controls
 The agents have the controls of a player (throttles, attitude, translation thrusters, autopilot modes) and the Surface and Orbit instrument readings. Camera views are not given: the language models read text only.
 
