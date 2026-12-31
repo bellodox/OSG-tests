@@ -1,1 +1,1 @@
-check flight: calculated climb from the pad first, fresh OSG store, 40 minutes
+check flight: climb target from measured loss, burn limits, no pressure warning; keeps OSG data, 40 minutes

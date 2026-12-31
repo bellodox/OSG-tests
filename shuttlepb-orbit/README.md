@@ -13,6 +13,11 @@ periapsis of at least 200 km with engines off, within 6 hours of wall-clock time
 
 ## Calculated climbs and the final burn
 
+**Climb target and final burn.** A climb aims at an apoapsis of 201 km plus the most the air took off it
+after engine cut in the latest flights, plus 5 km (read from OSG). Every powered stage ends when the
+apoapsis passes 990 km. The last burn does not start with the apoapsis below 200 km: the apoapsis is raised
+first, the ship coasts to it, then burns. There is no air pressure warning.
+
 **From the pad** the calculated climbs come first. When at least one is forecast to reach orbit, System 1
 (Laya) picks one and System 0 flies it at once, without waiting for a model plan; stored plans are not
 rechecked then. The commander reviews the climb in the background while it flies, and its advice is read at
