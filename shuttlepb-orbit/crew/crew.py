@@ -124,6 +124,11 @@ def clean_plan(raw):
             "stages": stages, "vary": vary}
 
 
+def lifts(obs, path):
+    """False when the forecast of a plan from the ground never leaves the ground."""
+    return not obs["landed"] or any(x[2] > obs["alt_m"] + 10 for x in path)
+
+
 def to_policies(plan, values):
     """The plan's stages as System 0 policies, with one choice of the varied values."""
     stages = [dict(x) for x in plan["stages"]]
@@ -538,7 +543,7 @@ class Crew:
             return out
         with ThreadPoolExecutor(4) as pool:
             tried = [x for part in pool.map(share, range(4)) for x in part]
-        return max(tried, key=lambda x: x[0]) if tried else None
+        return max(tried, key=lambda x: (lifts(obs, x[3]), x[0])) if tried else None
 
     def certify(self, path):
         """All four Compute servers bound the altitude of the forecast in parallel, exactly."""
@@ -844,8 +849,8 @@ class Crew:
                                 "findings": found}, separators=(",", ":"))[:6000]
         task = (f"{situation}\nYou are the commander and pilot. Write the flight plan that starts from the state in "
                 "`now`. Answer with the plan JSON only.")
-        best = None
-        for attempt_no in range(2):                          # a first plan and at most one revision
+        best, base = None, task
+        for attempt_no in range(5 if obs["landed"] else 2):  # on the pad, ask until a plan lifts off
             text = self.llm(task, THINK + 750, True, PLAN_SCHEMA)
             raw = last_json(text, ("stages",))
             if not raw:                                      # thinking used up the reply: answer directly
@@ -860,18 +865,27 @@ class Crew:
                 self.note("commander", "reasoning", json.dumps({"plan": plan["id"], "problem": problem[:200],
                           "reasoning": self.thought[-2400:]}))
                 self.thought = ""
-            if tried[0] <= 0:
+            flies = lifts(obs, tried[3])
+            if tried[0] <= 0 or not flies:
                 self.note("commander", "rejected", json.dumps({"plan": plan["id"], "stages": plan["stages"],
+                          "never_leaves_pad": not flies,
                           "best_forecast_end": brief(tried[2][-1])}, separators=(",", ":")))
             r = self.note("commander", "plan", json.dumps({**plan, "problem": problem[:200], "on_pad": obs["landed"]},
                                                           separators=(",", ":")))
             plan.update(elementId=r.get("elementId"), version=r.get("version"), flown=[])
-            if not best or tried[0] > best[1][0]:
+            if flies and (not best or tried[0] > best[1][0]):
                 best = (plan, tried)
             self.log({"plan": plan, "best_values": tried[1], "predicted_end": tried[2][-1], "score": round(tried[0], 1)})
             self.record("harness", "plan_choice", "commander", {"plan": plan, "choices": len(variants(plan))},
                         {"values": tried[1], "end": tried[2][-1], "osg_compute": tried[4], "score": tried[0]})
-            if best[1][0] > 0:                               # the forecast reaches orbit
+            if best and best[1][0] > 0:                      # the forecast reaches orbit
+                break
+            if not flies:
+                task = (f"{base}\nYour plan {json.dumps(plan['stages'])} never leaves the pad in the forecast, so it is "
+                        "not flown. main and hover are engine throttles from 0 (off) to 1 (full). Write a plan "
+                        "that lifts off.")
+                continue
+            if best and attempt_no:
                 break
             task += (f"\nYour plan {json.dumps(plan['stages'])} was calculated with {len(variants(plan))} value choices. "
                      f"Best forecast, stage by stage: {json.dumps(tried[2])}. It does not reach orbit. "
