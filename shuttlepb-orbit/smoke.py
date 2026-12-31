@@ -11,8 +11,9 @@ LIFT = "0 0 1 90 0 1 60 300 0 0 0 -100000 0 0 0 0 0 0"
 CLIMB = "45 45 1 90 1 0 10 0 0 0 0 -100000 0 0 0 0 0 0"
 COAST = "45 45 1 90 0 0 20 0 0 0 0 -100000 0 0 0 0 0 0"
 LEVEL = "0 0 1 90 0 0 10 0 0 0 0 -100000 2 0 0 0 0 0"      # autopilot button
-PLAN = [LIFT, CLIMB, CLIMB, LEVEL] + [COAST] * 30
-seen, i, log, end = 0, 0, [], time.time() + 600
+LIVE = "0 0 1 90 0 0 1 0 0 0 0 -100000 2 0 0 0 0 0 0 1"    # fly for real: the simulator does not wait
+PLAN = [LIFT, CLIMB, CLIMB, LEVEL, LIVE, LIVE, LIVE, LIVE, LIVE] + [COAST] * 30
+seen, i, log, marks, end = 0, 0, [], [], time.time() + 600
 while time.time() < end:
     try:
         o = json.loads((io / "obs.json").read_text())
@@ -29,10 +30,18 @@ while time.time() < end:
         break
     p = PLAN[min(i, len(PLAN) - 1)]
     i += 1
+    if p == LIVE:
+        time.sleep(1.5)       # think slowly: in live flight the ship must keep flying meanwhile
+    marks.append((time.time(), o["t"], p))
     (io / "cmd.txt").write_text(f"{seen} {p}")
 
 assert log, "the plugin published nothing"
 first, last = log[0], log[-1]
+live = [m for m in marks if m[2] == LIVE]
+flown = live[-1][1] - live[1][1] if len(live) > 2 else 0.0          # simulated seconds
+clock = live[-1][0] - live[1][0] if len(live) > 2 else 1.0          # real seconds
+print(f"live: {flown:.1f} simulated s in {clock:.1f} real s")
+print(f"hover take-off: {log[1]['t'] - log[0]['t']:.1f} simulated s in {marks[1][0] - marks[0][0]:.1f} real s")
 checks = {
     "starts landed with full fuel": first["landed"] == 1 and abs(first["fuel_kg"] - 750) < 1,
     "climbs": max(o["alt_m"] for o in log) > first["alt_m"] + 100,
@@ -40,6 +49,8 @@ checks = {
     "holds 45 deg pitch": any(abs(o["pitch"] - 45) < 10 and o["main"] > 0.9 for o in log),
     "flies east with the main engine": any(o["veast"] > 20 and o["main"] > 0.9 for o in log),
     "autopilot button works": any(o["navmode"] == 2 for o in log),
+    "live flight keeps flying while the crew thinks": flown > 0.6 * clock,
+    "live flight is not faster than the clock": 0 < flown < 1.25 * clock,
     "has the orbit instruments": all(k in first for k in ("inc_deg", "apt_s", "ecc", "lon", "mach")),
     "restarts": last["attempt"] == 2 and last["restart"] != "",
     "back on the pad with full fuel": last["landed"] == 1 and abs(last["fuel_kg"] - 750) < 1,

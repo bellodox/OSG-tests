@@ -3,7 +3,8 @@
 // with what a player has: main and hover throttle, the stick (RCS and control surfaces), linear RCS
 // and the autopilot modes. No artificial forces, no trajectory solver. A policy runs until
 // an end condition, a limit or its heartbeat; that event is published and the crew is asked again.
-// The simulation is held while the crew decides, so their thinking time costs no flight time.
+// While training, the simulation is held while the crew decides. A command with live = 1 flies for real:
+// the simulator runs at clock speed, never waits, and the reply is applied when it arrives.
 // Save points: every observation carries the ship's state in the planet's rotating frame and its fuel.
 // restore.txt beside cmd.txt puts that state back (kind 1) or returns the ship to the pad (kind 0).
 #define STRICT
@@ -23,7 +24,7 @@ double clampd(double x, double lo, double hi) { return x < lo ? lo : (x > hi ? h
 struct Command {
   double pitch0 = 0, pitch1 = 0, ramp = 1, heading = 90, main = 0, hover = 0, maxS = 10,
          untilAlt = 0, untilAp = 0, untilPe = 0, maxDynp = 0, minVs = -1e9,
-         mode = 0, bank = 0, rcsF = 0, rcsU = 0, rcsR = 0, untilApT = 0;
+         mode = 0, bank = 0, rcsF = 0, rcsU = 0, rcsR = 0, untilApT = 0, live = 0;
 };
 
 class OrbitCrew : public oapi::Module {
@@ -52,10 +53,14 @@ public:
       flightStart = simt;
     }
     if (restoring) { restore(simt); return; }   // DefSetStateEx is only safe before the state update
+    if (cmd.live > 0) pace(simt); else liveWall = 0;
     if (pending) restart(simt, pending);
     if (restored) { event = "restored"; restored = false; }   // one step later the state is in force
-    if (!event) event = ended(simt);
-    if (event) decide(simt);
+    if (awaiting) take(simt);          // live: the ship flies on until the crew's answer is there
+    else {
+      if (!event) event = ended(simt);
+      if (event) decide(simt);
+    }
     control(simt);
   }
 
@@ -79,6 +84,10 @@ private:
   const char* event = "start";
   std::string why_;
   bool airborne = false, wasAirborne = false, restoring = false, restored = false;
+  bool awaiting = false, routine = false;
+  std::string basis;
+  ULONGLONG liveWall = 0;
+  double liveSim = 0;
   static constexpr int SAVED = 20;      // flight time, position, velocity, attitude matrix, spin, fuel
   double target[SAVED] = {}, sampleS = 1.0;
 
@@ -230,6 +239,7 @@ private:
     setMode(0);
     cmd = Command{};
     pending = nullptr;
+    awaiting = false;
     restoring = false;
     restored = true;
     lastReason = "restored";
@@ -261,67 +271,89 @@ private:
     }
   }
 
-  // Publish the observation and wait for the matching command file.
+  // Keep the simulator at clock speed, never faster.
+  void pace(double simt) {
+    const ULONGLONG now = GetTickCount64();
+    const double ahead = liveWall ? (simt - liveSim) - (now - liveWall) / 1000.0 : 0.0;
+    if (!liveWall || ahead < -0.5 || ahead > 5.0) { liveWall = now; liveSim = simt; return; }
+    if (ahead > 0.02) Sleep(static_cast<DWORD>(ahead * 1000.0));
+  }
+
+  // Publish the observation. While training, wait for the matching command file.
   void decide(double simt) {
     ++seq;
     why_ = lastReason;
-    const std::string obs = io + "/obs.json", tmp = io + "/obs.tmp", in = io + "/cmd.txt";
-    const std::string base = state(simt);
-    std::string s = base;
+    const std::string obs = io + "/obs.json", tmp = io + "/obs.tmp";
+    basis = state(simt);
+    std::string s = basis;
     s.insert(s.size() - 1, std::string(",\"event\":\"") + event + "\"");
-    const bool routine = std::string(event) == "heartbeat";     // reflex checks are not logged one by one
+    routine = std::string(event) == "heartbeat";     // reflex checks are not logged one by one
     if (!routine) append(io + "/samples.jsonl", s);
     s.insert(s.size() - 1, savePoint(simt));     // only the observation carries the save point
     if (FILE* f = fopen(tmp.c_str(), "w")) { fputs(s.c_str(), f); fclose(f); }
     for (int i = 0; i < 50 && !MoveFileExA(tmp.c_str(), obs.c_str(), MOVEFILE_REPLACE_EXISTING); ++i)
       Sleep(20);   // the reader may hold the old file for a moment
     lastReason.clear();
+    event = nullptr;
+    if (cmd.live > 0) { awaiting = true; return; }
     const ULONGLONG t0 = GetTickCount64();
-    bool got = false;
     int polls = 0;
-    while (!got && (GetTickCount64() - t0) < timeout * 1000.0) {
-      if (FILE* f = fopen(in.c_str(), "r")) {
-        long n = 0;
-        Command c;
-        const int k = fscanf(f, "%ld %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf", &n, &c.pitch0,
-                             &c.pitch1, &c.ramp, &c.heading, &c.main, &c.hover, &c.maxS, &c.untilAlt,
-                             &c.untilAp, &c.untilPe, &c.maxDynp, &c.minVs,
-                             &c.mode, &c.bank, &c.rcsF, &c.rcsU, &c.rcsR, &c.untilApT);
-        fclose(f);
-        if (k == 19 && n == seq) {      // a reply to an older observation is stale
-          c.pitch0 = clampd(c.pitch0, -90, 90);
-          c.pitch1 = clampd(c.pitch1, -90, 90);
-          c.ramp = clampd(c.ramp, 1, 600);
-          c.main = clampd(c.main, 0, 1);
-          c.hover = clampd(c.hover, 0, 1);
-          c.maxS = clampd(c.maxS, 0.2, 3600);
-          c.mode = std::floor(clampd(c.mode, 0, 7));
-          c.bank = clampd(c.bank, -180, 180);
-          c.rcsF = clampd(c.rcsF, -1, 1);
-          c.rcsU = clampd(c.rcsU, -1, 1);
-          c.rcsR = clampd(c.rcsR, -1, 1);
-          cmd = c;
-          setMode(static_cast<int>(c.mode));
-          got = true;
-          break;
-        }
+    while (!take(simt)) {
+      if ((GetTickCount64() - t0) >= timeout * 1000.0) {
+        log("command timeout, keeping previous command");
+        policyStart = simt;
+        applied(false);
+        break;
       }
       if (++polls < 4000) SwitchToThread(); else Sleep(2);   // reflex answers arrive within milliseconds
     }
-    if (!got) log("command timeout, keeping previous command");
-    else readRestore();
+  }
+
+  // Apply the reply to the last observation, if it is there.
+  bool take(double simt) {
+    const std::string in = io + "/cmd.txt";
+    FILE* f = fopen(in.c_str(), "r");
+    if (!f) return false;
+    long n = 0;
+    Command c;
+    const int k = fscanf(f, "%ld %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf", &n,
+                         &c.pitch0, &c.pitch1, &c.ramp, &c.heading, &c.main, &c.hover, &c.maxS, &c.untilAlt,
+                         &c.untilAp, &c.untilPe, &c.maxDynp, &c.minVs,
+                         &c.mode, &c.bank, &c.rcsF, &c.rcsU, &c.rcsR, &c.untilApT, &c.live);
+    fclose(f);
+    if (k < 19 || n != seq) return false;      // a reply to an older observation is stale
+    c.pitch0 = clampd(c.pitch0, -90, 90);
+    c.pitch1 = clampd(c.pitch1, -90, 90);
+    c.ramp = clampd(c.ramp, 1, 600);
+    c.main = clampd(c.main, 0, 1);
+    c.hover = clampd(c.hover, 0, 1);
+    c.maxS = clampd(c.maxS, 0.2, 3600);
+    c.mode = std::floor(clampd(c.mode, 0, 7));
+    c.bank = clampd(c.bank, -180, 180);
+    c.rcsF = clampd(c.rcsF, -1, 1);
+    c.rcsU = clampd(c.rcsU, -1, 1);
+    c.rcsR = clampd(c.rcsR, -1, 1);
+    cmd = c;
+    setMode(static_cast<int>(c.mode));
+    awaiting = false;
+    readRestore();
     policyStart = simt;
+    applied(true);
+    return true;
+  }
+
+  // Second record of an observation: the exact action applied to it.
+  void applied(bool got) {
+    if (routine) return;
     char a[600];
     snprintf(a, sizeof a, ",\"applied\":{\"pitch0\":%.2f,\"pitch1\":%.2f,\"ramp_s\":%.1f,\"heading\":%.1f,"
              "\"main\":%.2f,\"hover\":%.2f,\"max_s\":%.1f,\"mode\":%.0f,\"bank\":%.1f,\"rcs_forward\":%.2f,"
-             "\"rcs_up\":%.2f,\"rcs_right\":%.2f,\"fresh\":%d}",
+             "\"rcs_up\":%.2f,\"rcs_right\":%.2f,\"live\":%.0f,\"fresh\":%d}",
              cmd.pitch0, cmd.pitch1, cmd.ramp, cmd.heading, cmd.main, cmd.hover, cmd.maxS, cmd.mode, cmd.bank,
-             cmd.rcsF, cmd.rcsU, cmd.rcsR, got ? 1 : 0);
-    s = base;                      // second record: the exact action applied, unmarked
+             cmd.rcsF, cmd.rcsU, cmd.rcsR, cmd.live, got ? 1 : 0);
+    std::string s = basis;
     s.insert(s.size() - 1, a);
-    if (!routine) append(io + "/samples.jsonl", s);
-    event = nullptr;
-    lastReason.clear();
+    append(io + "/samples.jsonl", s);
   }
 
   // Which end condition or limit of the running policy has fired, if any.
@@ -435,6 +467,7 @@ private:
     PROPELLANT_HANDLE tank = v->GetPropellantHandleByIndex(0);
     v->SetPropellantMass(tank, v->GetPropellantMaxMass(tank));
     pending = nullptr;
+    awaiting = false;
     setMode(0);
     cmd = Command{};
     lastReason = why;

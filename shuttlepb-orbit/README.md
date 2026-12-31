@@ -4,39 +4,49 @@ One Metaverse Simulator, one unmodified ShuttlePB with full fuel at Cape Canaver
 periapsis of at least 200 km with engines off, within 6 hours of wall-clock time.
 
 **Status: in development.** The earlier planner mode (`crew/crew.py`, code-computed climbs) reached orbit
-twice (runs 52960088983 and 52972484856). Training mode (`crew/pilot.py`, below) is new: it has been tested only
-against a stand-in built from the forecast model, not yet shown to learn in the simulator.
+twice (runs 52960088983 and 52972484856). Training mode (`crew/pilot.py`, below) has not reached orbit in the
+simulator yet. Its first check run (52994417909) got the low side to -42 km.
 
 ## Training mode: the crew learns to fly (`crew/pilot.py`)
 
 `run.ps1` starts this mode. The ship is reset again and again until the crew masters the flight or time runs out.
 
+**Three stages**
+
+1. **Train.** The simulator waits while the crew decides, and flights restart from saved states. OSG keeps what
+   every flight teaches.
+2. **Rehearse and wean.** Proven choices are flown at once from OSG. Every third flight from the pad is flown live.
+3. **Fly for real.** After the first orbit every flight from the pad is live: the simulator runs at clock speed,
+   never waits, nothing is restored, and Granite is not asked. Mastery is five live orbits in a row, each after
+   2-10 s of random hovering that the crew did not choose.
+
 | Layer | What it does |
 |---|---|
 | System 0, body | The plugin holds engines and nose every physics step and reports the state |
-| System 1, reflex | The state is read every half second of flight and put into a coarse cell (height, climb, east speed, peak, low side). If OSG holds a proven action for the cell, it is flown at once |
-| System 1, judgement | In a new or disputed cell Laya chooses among six candidates. Each shows a one-minute forecast and what flying it there gave before |
-| System 2, brain | Granite is asked when Laya cannot tell the options apart at the furthest point reached, or the same failure repeats. It may run forecasts, search OSG and call any OSG Compute tool, then answers with any engine setting and nose angle (a new action) and a lesson |
+| System 1, reflex | The state is read every half second and put into a coarse cell (height, climb, east speed, peak, low side). A proven action for the cell is flown at once |
+| System 1, judgement | In a new or disputed cell Laya chooses among six candidates, each with a one-minute forecast and what flying it there gave before |
+| System 2, brain | Between decisions of training flights, Granite may run forecasts, search OSG and call OSG Compute. An answer that its forecast rates worse is not taken |
 
-- **Actions:** hover lift, coast, prograde burn, main engine with the nose at -8 to 80 degrees, and whatever Granite adds.
-- **Learning:** every flight, failed ones too, gives each (cell, action) flown the best progress that followed. A
-  practice flight also raises the value of the earlier actions that led to its start.
-- **Practice:** most flights start from a saved state shortly before the furthest point of the best flight. The
-  first such restore is checked against the saved reading; if it differs, all flights start on the pad.
-- **Training Laya:** her decision layers are retrained between flights on the questions she was asked, answered by
-  what flights showed (`data/laya_examples.jsonl`, `crew/learn_laya.py`). The encoder stays frozen (no GPU). The
-  trained layers are kept in `data/laya_heads.safetensors` when under 90 MB.
-- **Mastery:** five flights from the pad in a row reach orbit, each after 2-10 s of random hovering that the crew
-  did not choose.
-- **Orbit:** low side over 200 km and peak under 990 km. Engines are then off.
-- **Calculations in the choice:** the one-minute forecast (`crew/predict.py`) strongly shapes which actions Laya
-  sees. It is a forecast, never evidence.
-- **Progress while running:** branch `orbit-progress`, file `shuttlepb-orbit/progress.txt`, updated about every
-  10 minutes. `results/<run>/flights.jsonl` has one line per flight: how it ended, score, reflex, Laya and Granite
-  counts.
+- **Controls:** hover, main engine at full, 50% and 20%, nose -8 to 80 degrees, heading 80 to 100, prograde,
+  retrograde and hold-altitude autopilots, coast. Coast and prograde burn are always offered near the peak.
+  Not used: the small translation thrusters.
+- **Take-off** is on the hover engine. Rolling on the wheels runs about 20 times slower than the clock on the
+  runner, so a live flight could not do it.
+- **Score of a state:** the speed still missing for the orbit, worked out from OSG Compute's finishing-burn
+  calculation. Each action gets half the score it led to and half the best score that followed.
+- **Burn and coast points:** when the peak is over 195 km and the finishing burn is under 500 m/s, the calculated
+  action is flown: coast to the peak, then burn prograde.
+- **Forecast:** `crew/predict.py`, with drag and lift scaled by what flights measured. Its error has not been
+  measured. It is a forecast, never evidence.
+- **Training Laya:** her decision layers are retrained between flights (`crew/learn_laya.py`, encoder frozen).
+- **Orbit:** low side over 200 km and peak under 990 km.
+- **Progress while running:** branch `orbit-progress`, file `shuttlepb-orbit/progress.txt`. Each line of
+  `results/<run>/flights.jsonl` tells how a flight ended, its score, whether it was live, its simulated seconds
+  per real second and the slowest reply.
 
-OSG records of this mode: `flight2` (cell, action, progress of every flight; the reflex table is rebuilt from
-them), `action2` (actions Granite added), `lesson`, `calculation`.
+OSG records of this mode: `flight3` (cell, action, progress; the reflex table is rebuilt from them), `action2`,
+`lesson`, `calculations` (eight results per record). Proofs are stored for the burn points only; every Compute
+call is in the run log.
 
 The sections below describe the earlier planner mode, except Replay, Full log and the restart rules.
 
