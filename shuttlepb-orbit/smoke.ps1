@@ -13,4 +13,11 @@ finally {
   Copy-Item "$Sim/SpaceXpanse.log" $Out -ErrorAction SilentlyContinue
   Get-Content "$Out/SpaceXpanse.log" -ErrorAction SilentlyContinue | Select-String "OrbitCrew|rror|PB-01" | Select-Object -First 40
 }
+$files = Get-ChildItem "$Sim/Flights" -Recurse -File -ErrorAction SilentlyContinue
+$files | ForEach-Object { "recorded $($_.FullName.Substring($Sim.Length)) $($_.Length) bytes" }
+$kept = $files | Where-Object { $_.Directory.Name -eq 'attempt-a001' -and $_.Name -like '*.pos' -and $_.Length -gt 0 }
+$scn = Test-Path "$Sim/Scenarios/Playback/attempt-a001.scn"
+if ($kept -and $scn -and (Test-Path "$Sim/Flights/orbit")) { "PASS records each attempt for replay" }
+else { "FAIL records each attempt for replay"; $code = 1 }
+Copy-Item "$Sim/Flights" "$Out/Flights" -Recurse -ErrorAction SilentlyContinue
 exit $code

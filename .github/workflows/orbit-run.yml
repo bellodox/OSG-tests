@@ -61,6 +61,7 @@ jobs:
             if (Test-Path "out/$f") { Copy-Item "out/$f" $keep }
           }
           if (Test-Path "$keep/samples.jsonl") { tar -czf "$keep/samples.jsonl.tar.gz" -C $keep samples.jsonl; Remove-Item "$keep/samples.jsonl" }
+          if (Test-Path out/replay) { tar -czf "$keep/replay.tar.gz" -C out replay }
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add shuttlepb-orbit/data shuttlepb-orbit/results

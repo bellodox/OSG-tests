@@ -55,6 +55,7 @@ public:
 
   void clbkPostStep(double simt, double simdt, double) override {
     if (!v) return;
+    if (!recording) record();      // every attempt is recorded for replay in the simulator
     if (simt >= nextSample) { append(io + "/samples.jsonl", state(simt)); nextSample = simt + 1.0; }
     check(simt, simdt);
   }
@@ -62,6 +63,7 @@ public:
 private:
   VESSEL* v = nullptr;
   VESSELSTATUS2 pad{};
+  bool recording = false;
   Command cmd;
   std::string io, lastReason;
   double timeout = 900, policyStart = 0, nextSample = 0, flightStart = 0, tiltedFor = 0, lastSpeed = 0;
@@ -90,6 +92,28 @@ private:
     VECTOR3 up;
     v->HorizonRot(_V(0, 1, 0), up);
     return acos(clampd(up.y, -1, 1)) / D2R;
+  }
+
+  // Start or stop the simulator's flight recorder, as a player does with Ctrl-C.
+  static void recorderKey() {
+    DWORD ctrl[1] = {OAPI_KEY_LCONTROL};
+    oapiSimulateBufferedKey(OAPI_KEY_C, ctrl, 1);
+  }
+  void record() {
+    recorderKey();
+    recording = true;
+  }
+  // Stop and give the recording of the finished attempt its own name (the recorder reuses one name).
+  void keepRecording() {
+    if (!recording) return;
+    recorderKey();
+    recording = false;
+    const char* run = getenv("ORBIT_RUN");
+    char name[200];
+    snprintf(name, sizeof name, "%s-a%03d", run && *run ? run : "attempt", attempt);
+    if (!MoveFileA("Flights\\orbit", (std::string("Flights\\") + name).c_str()))
+      log(std::string("recording not renamed: ") + name);
+    MoveFileA("Scenarios\\Playback\\orbit.scn", (std::string("Scenarios\\Playback\\") + name + ".scn").c_str());
   }
 
   static double fin(double x) { return std::isfinite(x) ? x : 0.0; }
@@ -304,6 +328,7 @@ private:
   void restart(double simt, const char* why) {
     append(io + "/restarts.jsonl", state(simt));
     log(std::string("restart: ") + why);
+    keepRecording();
     VESSELSTATUS2 s = pad;
     s.flag = VS_THRUSTRESET;
     v->DefSetStateEx(&s);

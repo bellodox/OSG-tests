@@ -5,6 +5,7 @@ $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force $Out, $Data, "$Out/io" | Out-Null
 $Out = (Resolve-Path $Out).Path; $Sim = (Resolve-Path $Sim).Path
 Copy-Item "$PSScriptRoot/orbit.scn" "$Sim/Scenarios/"
+$env:ORBIT_RUN = $Run
 $env:ORBIT_IO = "$Out/io"; $env:ORBIT_CMD_TIMEOUT = "1800"
 # Physical cores or all threads: measure, then use the faster one.
 $bench = (Get-ChildItem $Llama -Recurse -Filter llama-bench.exe | Select-Object -First 1).FullName
@@ -35,5 +36,16 @@ try {
   if ($simulator.HasExited) { "simulator exited early with code $($simulator.ExitCode)" }
   Stop-Process -Id $simulator.Id, $server.Id -Force -ErrorAction SilentlyContinue
   Copy-Item "$Sim/SpaceXpanse.log" $Out -ErrorAction SilentlyContinue
+  # Replay files: copy Flights and Scenarios into the simulator folder, then open the Playback scenario.
+  $replay = "$Out/replay"
+  New-Item -ItemType Directory -Force "$replay/Flights", "$replay/Scenarios/Playback" | Out-Null
+  Copy-Item "$Sim/Flights/$Run-a*" "$replay/Flights/" -Recurse -ErrorAction SilentlyContinue
+  Copy-Item "$Sim/Scenarios/Playback/$Run-a*.scn" "$replay/Scenarios/Playback/" -ErrorAction SilentlyContinue
+  $last = (Get-Content "$Out/io/obs.json" -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json).attempt
+  if ($last -and (Test-Path "$Sim/Flights/orbit")) {      # the attempt that was flying at the end
+    $name = "{0}-a{1:d3}" -f $Run, [int]$last
+    Copy-Item "$Sim/Flights/orbit" "$replay/Flights/$name" -Recurse
+    Copy-Item "$Sim/Scenarios/Playback/orbit.scn" "$replay/Scenarios/Playback/$name.scn" -ErrorAction SilentlyContinue
+  }
 }
 exit $code

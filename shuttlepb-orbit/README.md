@@ -5,6 +5,11 @@ periapsis of at least 200 km with engines off, within 6 hours of wall-clock time
 
 **Status: in development. No orbit flight has been achieved.**
 
+## Replay
+Each attempt is recorded with the simulator's flight recorder. Unpack `results/run-<id>/replay.tar.gz`,
+copy its `Flights` and `Scenarios` folders into the simulator folder and start a scenario under
+`Playback`.
+
 ## Controls
 The agents have the controls of a player (throttles, attitude, translation thrusters, autopilot modes) and the Surface and Orbit instrument readings. Camera views are not given: the language models read text only.
 

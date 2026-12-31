@@ -35,6 +35,9 @@ mach, aoa, slip, pitch, bank, heading, rates, altitude, air pressure and density
 fuel, mass, lon, lat, orbital speed, apoapsis, periapsis, time to each, eccentricity, inclination.
 The planet turns east (408 m/s at the pad); orbit needs veast of about +7380 m/s at 200 km.
 Nothing cuts your engines for you.
+While a stage flies, the instruments are checked every 20 s (60 s when coasting). On a warning
+(pushed west, periapsis falling under thrust, falling into the air, high air pressure, short of fuel)
+you are asked for a new plan from that moment, as often as needed.
 The flight restarts on the pad, with all knowledge kept, when the ship tips over, hits the ground
 over 10 m/s, lands again after 60 s, empties its tanks out of orbit, or passes 1000 km."""
 
@@ -81,6 +84,7 @@ PLAN_SCHEMA = {"type": "object", "required": ["name", "why", "stages", "vary"], 
 
 
 THINK = 300          # matches --reasoning-budget in run.ps1
+CHECK_BURN, CHECK_COAST = 20, 60      # sim seconds between instrument checks while a stage flies
 AGENTS = [*ROLES, "commander"]
 
 
@@ -236,8 +240,11 @@ class Crew:
         self.sample_offset = 0
         self.running = None            # (policy record, observation at its start)
         self.plan = None               # {"record", "values", "policies", "ends", "stage", "from"}
-        self.replans = 0               # plans made in mid-air during this attempt
-        self.abandoned = False
+        self.leg = None                # {"policy", "t0"}: the stage being flown, checked in slices
+        self.prev = None               # previous observation of this attempt
+        self.muted = {}                # warning -> (sim time until which it stays quiet, next quiet gap)
+        self.planned_t = -1e9          # sim time of the last plan made in the air
+        self.coasting = None           # problem waiting for the ship to move before planning again
         self.flights = {}              # plan id -> flown value choices this run
         self.drag = 1.0
         for c in self.notes("calibration", 1):
@@ -245,7 +252,7 @@ class Crew:
         self.stats = {"decisions": 0, "system1_calls": 0, "system1_choices": 0, "escalations": 0,
                       "model_calls": 0, "empty_replies": 0, "tool_calls": 0, "tool_errors": 0,
                       "plans_created": 0, "second_opinions": 0, "system1_seconds": 0.0, "refinements": 0, "predicted_flights": 0,
-                      "restarts": 0, "best_alt_m": 0, "best_pe_km": -1e9, "orbit": False}
+                      "restarts": 0, "warnings": 0, "checks": 0, "best_alt_m": 0, "best_pe_km": -1e9, "orbit": False}
         # Add whatever the OSG store does not hold yet, so new knowledge reaches a store that has old runs.
         known = {n["text"] for n in self.notes("knowledge", 100)}
         for fact in json.loads((here.parent / "knowledge.json").read_text(encoding="utf-8")):
@@ -628,11 +635,11 @@ class Crew:
                     self.stats["refinements"] += 1
                     plan, tried = options[pick or next(iter(options))]
                     return self.start_plan(plan, tried, obs), "system1+calculation"
-        elif self.replans >= 1:                              # exact rule: do not loop in mid-air
-            self.abandoned = True
-            return self.fall(), "rule"
+        elif obs["t"] - self.planned_t < 30:                 # exact rule: let the flight move on first
+            self.coasting = problem
+            return clean_policy({"name": "coast", "why": "move before planning again", "max_s": 30}), "rule"
         else:
-            self.replans += 1
+            self.planned_t = obs["t"]
         try:
             best = self.system2(problem, obs, attempt)
         except Exception as e:
@@ -643,17 +650,57 @@ class Crew:
         self.plan = None
         return clean_policy({"name": "hold", "why": "no plan available", "max_s": 5}), "fallback"
 
-    @staticmethod
-    def fall():
-        return clean_policy({"name": "abandon", "why": "engines off until the flight restarts", "max_s": 600})
+    def warning(self, obs):
+        """What a pilot would notice on the instruments since the last check, or None."""
+        prev = self.prev
+        if not prev or obs["landed"] or obs["pe_km"] >= 200:
+            return None
+        dt = obs["t"] - prev["t"]
+        thrust = obs["main"] > 0 or obs["hover"] > 0
+        east, before = obs.get("veast", obs["hspeed"]), prev.get("veast", prev["hspeed"])
+        need = obs["mass_kg"] * (1 - math.exp(-max(0.0, 7382 - east) / predict.VEX))
+        found = []
+        if dt >= 5 and thrust and east < 7400 and (east - before) / dt < -0.5:
+            found.append(("west", f"the engines are pushing you WEST: veast went from {before:.0f} to {east:.0f} m/s"))
+        if dt >= 5 and thrust and east > -408 and (obs["pe_km"] - prev["pe_km"]) / dt < -0.5:
+            found.append(("periapsis", f'periapsis is falling under thrust: {prev["pe_km"]:.0f} to {obs["pe_km"]:.0f} km'))
+        if obs["vspeed"] < -50 and obs["alt_m"] < 100000:
+            found.append(("falling", f'falling into the air: altitude {obs["alt_m"] / 1000:.0f} km, vspeed {obs["vspeed"]:.0f} m/s'))
+        if obs["dynp_pa"] > 60000:
+            found.append(("pressure", f'air pressure is dangerous: {obs["dynp_pa"] / 1000:.0f} kPa'))
+        if obs["fuel_kg"] < need:
+            found.append(("fuel", f'fuel {obs["fuel_kg"]:.0f} kg is less than the {need:.0f} kg still needed for orbit'))
+        for key, text in found:
+            until, gap = self.muted.get(key, (-1e9, 60))
+            if obs["t"] >= until:                            # quiet longer each time it repeats
+                self.muted[key] = (obs["t"] + gap, gap * 2)
+                return text
+        return None
+
+    def checkin(self, obs):
+        """True when this is only an instrument check inside the stage being flown."""
+        return bool(self.leg) and obs["event"] == "heartbeat" and obs["t"] - self.leg["t0"] < self.leg["policy"]["max_s"] - 0.5
+
+    def slice(self, obs):
+        """The rest of the stage, cut at the next instrument check."""
+        p, done = self.leg["policy"], obs["t"] - self.leg["t0"]
+        part = min(1.0, done / p["ramp_s"])
+        check = CHECK_BURN if p["main"] > 0 or p["hover"] > 0 else CHECK_COAST
+        return {**p, "pitch0": round(p["pitch0"] + (p["pitch1"] - p["pitch0"]) * part, 2),
+                "ramp_s": max(1, p["ramp_s"] - done), "max_s": max(1, min(check, p["max_s"] - done))}
 
     def decide(self, obs, attempt, restarted):
         if obs["pe_km"] >= 200:                              # exact rule, no model
             return clean_policy({"name": "cutoff", "why": "in orbit, engines off", "max_s": 30}), "rule"
-        if self.abandoned and not restarted:
-            return self.fall(), "rule"
         if restarted:
-            self.abandoned, self.replans = False, 0
+            self.muted, self.planned_t, self.coasting = {}, -1e9, None
+        if self.coasting:
+            problem, self.coasting = self.coasting, None
+            return self.next_plan(problem, obs, attempt, False)
+        if obs["event"].startswith("warning: "):
+            if self.plan:
+                self.plan["log"].append(obs)
+            return self.next_plan(f'{obs["event"]}; before: {json.dumps(brief(self.prev))}', obs, attempt, False)
         if restarted or not self.plan:
             problem = f'the flight restarted: {obs["restart"]}' if restarted else "no plan yet"
             return self.next_plan(problem, obs, attempt, bool(obs["landed"]))
@@ -709,6 +756,18 @@ class Crew:
             seen = obs["seq"]
             self.ingest()
             restarted = obs["attempt"] != attempt
+            if restarted:
+                self.prev = self.leg = None
+            alarm = None if restarted else self.warning(obs)
+            if alarm:
+                obs = {**obs, "event": "warning: " + alarm}
+                self.stats["warnings"] += 1
+                self.log({"warning": alarm, "t": obs["t"]})
+            elif not restarted and obs["pe_km"] < 200 and self.checkin(obs):
+                self.answer(obs["seq"], self.slice(obs))
+                self.prev = obs
+                self.stats["checks"] += 1
+                continue
             self.record_evidence(obs, restarted)
             if restarted:
                 self.close_flight(obs, attempt)
@@ -724,7 +783,9 @@ class Crew:
                           f'attempt {attempt}.', "orbit")
                 break
             policy, source = self.decide(obs, attempt, restarted)
-            self.answer(obs["seq"], policy)
+            self.leg = {"policy": policy, "t0": obs["t"]}
+            self.answer(obs["seq"], self.slice(obs))
+            self.prev = obs
             self.running = (policy, obs)
             self.stats["decisions"] += 1
             self.log({"obs": obs, "policy": policy["name"], "source": source})
