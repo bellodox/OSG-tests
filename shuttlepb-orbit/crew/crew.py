@@ -20,17 +20,21 @@ import predict
 MISSION = """MISSION: fly ShuttlePB PB-01 from the pad at Cape Canaveral to an Earth orbit with
 periapsis at least 200 km, apoapsis under 990 km and engines off. Vehicle: empty 500 kg, full fuel
 750 kg, main engine 30000 N along the nose, hover engine 15000 N along ship up, exhaust velocity
-50000 m/s, small wings (air matters below 80 km). Heading is held at 90: the NOSE points east, whichever way the ship is actually moving.
-Main engine pushes along the nose: at pitch 0..90 it accelerates you EAST (and up). Hover engine
-pushes along ship up: pitching the nose up tilts it backward, so hover with positive pitch
-accelerates you WEST; hover with negative pitch (nose below horizon) accelerates you east.
-Telemetry: veast and vnorth are ground speed with direction in m/s (negative veast = moving WEST);
-hspeed is only the size. aoa is angle of attack. The planet turns east (408 m/s at the pad), so
-orbit needs veast of about +7380 m/s at 200 km.
-You do not steer step by step. You write a FLIGHT PLAN: 1 to 7 stages flown in order by System 0.
-Stage fields: main 0..1, hover 0..1, pitch0 and pitch1 (degrees above the horizon, -90..90; pitch
-moves from pitch0 to pitch1 over ramp_s seconds), until and value (when the stage ends):
-  altitude_m, apoapsis_km, periapsis_km (reached), time_s (seconds), climb_stops (value 0).
+50000 m/s, small wings (air matters below 80 km). You fly with the same controls and instruments as a player. You do not steer step by step: you write a
+FLIGHT PLAN of 1 to 7 stages flown in order by System 0.
+Stage fields: main 0..1, hover 0..1; mode, one of hold, killrot, level, prograde, retrograde,
+normal, antinormal, hold_altitude (autopilot buttons; hold = fly your pitch, heading, bank); heading
+0..360 (90 = nose east); pitch0 and pitch1 (nose above horizon, -90..90; moves over ramp_s seconds);
+bank -180..180; rcs_forward, rcs_up, rcs_right -1..1 (small translation thrusters); until and value:
+  altitude_m, apoapsis_km, periapsis_km (reached), time_s (seconds, up to 3600), climb_stops
+  (value 0), time_to_apoapsis_s (ends when that few seconds remain to apoapsis).
+Main engine pushes along the nose. Hover engine pushes along ship up: with heading 90, nose up tilts
+it backward and accelerates you WEST; nose down accelerates you east.
+Instruments: veast, vnorth (negative veast = moving WEST), hspeed (size only), vspeed, airspeed,
+mach, aoa, slip, pitch, bank, heading, rates, altitude, air pressure and density, lift, drag, thrust,
+fuel, mass, lon, lat, orbital speed, apoapsis, periapsis, time to each, eccentricity, inclination.
+The planet turns east (408 m/s at the pad); orbit needs veast of about +7380 m/s at 200 km.
+Nothing cuts your engines for you.
 The flight restarts on the pad, with all knowledge kept, when the ship tips over, hits the ground
 over 10 m/s, lands again after 60 s, empties its tanks out of orbit, or passes 1000 km."""
 
@@ -50,19 +54,26 @@ ROLES = {
 
 # name: (low, high, default)
 NUMBERS = {"pitch0": (-90, 90, 0), "pitch1": (-90, 90, 0), "ramp_s": (1, 600, 1), "heading": (0, 360, 90),
-           "main": (0, 1, 0), "hover": (0, 1, 0), "max_s": (1, 600, 20), "until_alt_m": (0, 1e6, 0),
+           "main": (0, 1, 0), "hover": (0, 1, 0), "max_s": (1, 3600, 20), "until_alt_m": (0, 1e6, 0),
            "until_ap_km": (0, 990, 0), "until_pe_km": (0, 990, 0), "max_dynp_pa": (0, 1e7, 0),
-           "min_vspeed": (-1e5, 1e4, -1e5), "pre_alt_min": (-1e3, 1e6, -1e3), "pre_alt_max": (-1e3, 2e6, 2e6)}
+           "min_vspeed": (-1e5, 1e4, -1e5), "pre_alt_min": (-1e3, 1e6, -1e3), "pre_alt_max": (-1e3, 2e6, 2e6),
+           "mode": (0, 7, 0), "bank": (-180, 180, 0), "rcs_forward": (-1, 1, 0), "rcs_up": (-1, 1, 0),
+           "rcs_right": (-1, 1, 0), "until_apt_s": (0, 1e6, 0)}
+# autopilot buttons; "hold" means fly the stage's pitch, heading and bank
+MODES = ["hold", "killrot", "level", "prograde", "retrograde", "normal", "antinormal", "hold_altitude"]
 UNTIL = {"altitude_m": ("until_alt_m", "altitude_reached"), "apoapsis_km": ("until_ap_km", "apoapsis_reached"),
          "periapsis_km": ("until_pe_km", "periapsis_reached"), "climb_stops": ("min_vspeed", "vspeed_limit"),
-         "time_s": ("max_s", "heartbeat")}
+         "time_s": ("max_s", "heartbeat"),
+         "time_to_apoapsis_s": ("until_apt_s", "apoapsis_time_reached")}
 _NUM = {"type": "number"}
 PLAN_SCHEMA = {"type": "object", "required": ["name", "why", "stages", "vary"], "properties": {
     "name": {"type": "string", "maxLength": 24}, "why": {"type": "string", "maxLength": 160},
     "stages": {"type": "array", "minItems": 1, "maxItems": 7, "items": {
         "type": "object", "required": ["main", "hover", "pitch0", "pitch1", "ramp_s", "until", "value"],
         "properties": {"main": _NUM, "hover": _NUM, "pitch0": _NUM, "pitch1": _NUM, "ramp_s": _NUM,
-                       "until": {"type": "string", "enum": list(UNTIL)}, "value": _NUM}}},
+                       "until": {"type": "string", "enum": list(UNTIL)}, "value": _NUM,
+                       "mode": {"type": "string", "enum": MODES}, "heading": _NUM, "bank": _NUM,
+                       "rcs_forward": _NUM, "rcs_up": _NUM, "rcs_right": _NUM}}},
     "vary": {"type": "array", "maxItems": 3, "items": {
         "type": "object", "required": ["stage", "field", "low", "high"],
         "properties": {"stage": {"type": "integer"}, "field": {"type": "string", "enum": ["pitch0", "pitch1", "ramp_s", "value"]},
@@ -90,7 +101,9 @@ def clean_plan(raw):
     if not stages:
         return None
     stages = [{**{k: round(num(x.get(k)), 3) for k in ("main", "hover", "pitch0", "pitch1", "ramp_s", "value")},
-               "until": x["until"]} for x in stages]
+               "until": x["until"], "mode": x.get("mode") if x.get("mode") in MODES else "hold",
+               "heading": num(x.get("heading"), 90.0) % 360,
+               **{k: round(num(x.get(k)), 3) for k in ("bank", "rcs_forward", "rcs_up", "rcs_right")}} for x in stages]
     vary = [{"stage": int(v["stage"]), "field": v["field"], "low": min(num(v.get("low")), num(v.get("high"))),
              "high": max(num(v.get("low")), num(v.get("high")))}
             for v in raw.get("vary") or [] if isinstance(v, dict) and isinstance(v.get("stage"), int)
@@ -107,7 +120,8 @@ def to_policies(plan, values):
     out = []
     for i, x in enumerate(stages, 1):
         field, event = UNTIL[x["until"]]
-        raw = {**x, "name": f'{plan["id"]}.s{i}', "why": plan["why"], "max_s": 600}
+        raw = {**x, "name": f'{plan["id"]}.s{i}', "why": plan["why"], "max_s": 3600,
+               "mode": MODES.index(x.get("mode", "hold"))}
         raw[field] = 0 if x["until"] == "climb_stops" else x["value"]
         out.append({**clean_policy(raw), "expected": event})
     return out
@@ -122,7 +136,8 @@ def variants(plan):
 def command_line(seq, p):
     return " ".join(str(x) for x in (seq, p["pitch0"], p["pitch1"], p["ramp_s"], p["heading"], p["main"],
                                      p["hover"], p["max_s"], p["until_alt_m"], p["until_ap_km"],
-                                     p["until_pe_km"], p["max_dynp_pa"], p["min_vspeed"]))
+                                     p["until_pe_km"], p["max_dynp_pa"], p["min_vspeed"], p["mode"], p["bank"],
+                                     p["rcs_forward"], p["rcs_up"], p["rcs_right"], p["until_apt_s"]))
 
 
 def last_json(text, keys):
@@ -141,7 +156,8 @@ def last_json(text, keys):
 
 
 def brief(o):
-    return {k: o.get(k) for k in ("t", "alt_m", "vspeed", "hspeed", "veast", "vnorth", "aoa", "pitch", "fuel_kg", "pe_km", "ap_km",
+    return {k: o.get(k) for k in ("t", "alt_m", "vspeed", "hspeed", "veast", "vnorth", "aoa", "pitch", "bank", "heading", "mach", "orb_speed",
+                                  "inc_deg", "apt_s", "pet_s", "fuel_kg", "pe_km", "ap_km",
                                   "dynp_pa", "landed", "event", "restart")}
 
 
@@ -267,8 +283,10 @@ class Crew:
         return self.osg.ask({"op": "notes", "kind": kind, "limit": limit})["items"]
 
     def manual(self):
-        """The flight manual as stored in OSG. Every System 2 agent reads it."""
-        return "\n".join(n["text"] for n in self.notes("manual", 40))
+        """The flight manual as stored in OSG, without sections that were since replaced."""
+        text = (Path(__file__).parent.parent / "flight-manual.md").read_text(encoding="utf-8")
+        titles = {"## " + x.split("\n", 1)[0] for x in text.split("\n## ")[1:]}
+        return "\n".join(n["text"] for n in self.notes("manual", 40) if n["text"].split("\n", 1)[0] in titles)
 
     def seed_manual(self, path):
         """The whole simulator manual, once per OSG store, as records of one section part each."""
@@ -475,6 +493,9 @@ class Crew:
         by_attempt = {}
         for line in chunk.decode().splitlines():
             s = json.loads(line)
+            for k in ("static_pa", "air_density", "temp_k", "slip", "sma_km", "lan_deg", "argpe_deg",
+                      "true_anomaly_deg", "period_s", "pitch_rate", "yaw_rate", "roll_rate"):
+                s.pop(k, None)
             by_attempt.setdefault(s["attempt"], []).append(s)
             self.stats["best_alt_m"] = max(self.stats["best_alt_m"], s["alt_m"])
             if not s["landed"]:

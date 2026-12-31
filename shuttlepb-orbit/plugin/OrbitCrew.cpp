@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // OrbitCrew, System 0: executes one bounded policy at a time on a ShuttlePB, every physics step,
-// with the ship's own thrusters. No artificial forces, no trajectory solver. A policy runs until
+// with what a player has: main and hover throttle, the stick (RCS and control surfaces), linear RCS
+// and the autopilot modes. No artificial forces, no trajectory solver. A policy runs until
 // an end condition, a limit or its heartbeat; that event is published and the crew is asked again.
 // The simulation is held while the crew decides, so their thinking time costs no flight time.
 #define STRICT
@@ -19,7 +20,8 @@ double clampd(double x, double lo, double hi) { return x < lo ? lo : (x > hi ? h
 // Pitch ramps from pitch0 to pitch1 over ramp_s. until_* and max_dynp are off when 0.
 struct Command {
   double pitch0 = 0, pitch1 = 0, ramp = 1, heading = 90, main = 0, hover = 0, maxS = 10,
-         untilAlt = 0, untilAp = 0, untilPe = 0, maxDynp = 0, minVs = -1e9;
+         untilAlt = 0, untilAp = 0, untilPe = 0, maxDynp = 0, minVs = -1e9,
+         mode = 0, bank = 0, rcsF = 0, rcsU = 0, rcsR = 0, untilApT = 0;
 };
 
 class OrbitCrew : public oapi::Module {
@@ -90,6 +92,41 @@ private:
     return acos(clampd(up.y, -1, 1)) / D2R;
   }
 
+  static double fin(double x) { return std::isfinite(x) ? x : 0.0; }
+
+  // The instruments of the Surface and Orbit MFDs that are not already in state().
+  std::string instruments() {
+    OBJHANDLE ref = v->GetSurfaceRef();
+    ELEMENTS el{};
+    ORBITPARAM p{};
+    v->GetElements(ref, el, &p, 0, FRAME_EQU);
+    VECTOR3 orb, w, T = _V(0, 0, 0), L = _V(0, 0, 0), D = _V(0, 0, 0);
+    v->GetRelativeVel(ref, orb);
+    v->GetAngularVel(w);
+    v->GetThrustVector(T);
+    v->GetLiftVector(L);
+    v->GetDragVector(D);
+    double lon = 0, lat = 0, rad = 0;
+    v->GetEquPos(lon, lat, rad);
+    int nav = 0;
+    for (int m = NAVMODE_KILLROT; m <= NAVMODE_HOLDALT; ++m)
+      if (v->GetNavmodeState(m)) nav = m;
+    const bool closed = el.e < 1.0;
+    char b[900];
+    snprintf(b, sizeof b,
+      ",\"mach\":%.3f,\"static_pa\":%.2f,\"air_density\":%.6g,\"temp_k\":%.1f,\"slip\":%.2f,"
+      "\"lon\":%.4f,\"lat\":%.4f,\"orb_speed\":%.2f,\"sma_km\":%.2f,\"ecc\":%.5f,\"inc_deg\":%.3f,"
+      "\"lan_deg\":%.3f,\"argpe_deg\":%.3f,\"true_anomaly_deg\":%.3f,\"period_s\":%.1f,"
+      "\"apt_s\":%.1f,\"pet_s\":%.1f,\"thrust_n\":%.0f,\"lift_n\":%.0f,\"drag_n\":%.0f,"
+      "\"pitch_rate\":%.3f,\"yaw_rate\":%.3f,\"roll_rate\":%.3f,\"navmode\":%d",
+      fin(v->GetMachNumber()), fin(v->GetAtmPressure()), fin(v->GetAtmDensity()), fin(v->GetAtmTemperature()),
+      fin(v->GetSlipAngle() / D2R), fin(lon / D2R), fin(lat / D2R), fin(length(orb)), fin(el.a / 1000.0),
+      fin(el.e), fin(el.i / D2R), fin(el.theta / D2R), fin((el.omegab - el.theta) / D2R), fin(p.TrA / D2R),
+      closed ? fin(p.T) : 0.0, closed ? fin(p.ApT) : 0.0, fin(p.PeT), fin(length(T)), fin(length(L)),
+      fin(length(D)), fin(w.x / D2R), fin(w.y / D2R), fin(w.z / D2R), nav);
+    return b;
+  }
+
   std::string state(double simt) {
     VECTOR3 vel = _V(0, 0, 0), w;
     v->GetGroundspeedVector(FRAME_HORIZON, vel);   // x east, y up, z north
@@ -108,7 +145,7 @@ private:
       v->GetAirspeed(), v->GetPitch() / D2R, v->GetBank() / D2R, hdg / D2R, tiltDeg(), length(w),
       v->GetFuelMass(), v->GetMass(), pe, ap, v->GetDynPressure(), v->GroundContact() ? 1 : 0,
       v->GetThrusterGroupLevel(THGROUP_MAIN), v->GetThrusterGroupLevel(THGROUP_HOVER), why_.c_str());
-    return std::string(b) + "}";
+    return std::string(b) + instruments() + "}";
   }
 
   // Publish the observation and wait for the matching command file.
@@ -130,18 +167,25 @@ private:
       if (FILE* f = fopen(in.c_str(), "r")) {
         long n = 0;
         Command c;
-        const int k = fscanf(f, "%ld %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf", &n, &c.pitch0,
+        const int k = fscanf(f, "%ld %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf", &n, &c.pitch0,
                              &c.pitch1, &c.ramp, &c.heading, &c.main, &c.hover, &c.maxS, &c.untilAlt,
-                             &c.untilAp, &c.untilPe, &c.maxDynp, &c.minVs);
+                             &c.untilAp, &c.untilPe, &c.maxDynp, &c.minVs,
+                             &c.mode, &c.bank, &c.rcsF, &c.rcsU, &c.rcsR, &c.untilApT);
         fclose(f);
-        if (k == 13 && n == seq) {      // a reply to an older observation is stale
+        if (k == 19 && n == seq) {      // a reply to an older observation is stale
           c.pitch0 = clampd(c.pitch0, -90, 90);
           c.pitch1 = clampd(c.pitch1, -90, 90);
           c.ramp = clampd(c.ramp, 1, 600);
           c.main = clampd(c.main, 0, 1);
           c.hover = clampd(c.hover, 0, 1);
-          c.maxS = clampd(c.maxS, 1, 600);
+          c.maxS = clampd(c.maxS, 1, 3600);
+          c.mode = std::floor(clampd(c.mode, 0, 7));
+          c.bank = clampd(c.bank, -180, 180);
+          c.rcsF = clampd(c.rcsF, -1, 1);
+          c.rcsU = clampd(c.rcsU, -1, 1);
+          c.rcsR = clampd(c.rcsR, -1, 1);
           cmd = c;
+          setMode(static_cast<int>(c.mode));
           got = true;
           break;
         }
@@ -150,10 +194,12 @@ private:
     }
     if (!got) log("command timeout, keeping previous command");
     policyStart = simt;
-    char a[400];
+    char a[600];
     snprintf(a, sizeof a, ",\"applied\":{\"pitch0\":%.2f,\"pitch1\":%.2f,\"ramp_s\":%.1f,\"heading\":%.1f,"
-             "\"main\":%.2f,\"hover\":%.2f,\"max_s\":%.1f,\"fresh\":%d}",
-             cmd.pitch0, cmd.pitch1, cmd.ramp, cmd.heading, cmd.main, cmd.hover, cmd.maxS, got ? 1 : 0);
+             "\"main\":%.2f,\"hover\":%.2f,\"max_s\":%.1f,\"mode\":%.0f,\"bank\":%.1f,\"rcs_forward\":%.2f,"
+             "\"rcs_up\":%.2f,\"rcs_right\":%.2f,\"fresh\":%d}",
+             cmd.pitch0, cmd.pitch1, cmd.ramp, cmd.heading, cmd.main, cmd.hover, cmd.maxS, cmd.mode, cmd.bank,
+             cmd.rcsF, cmd.rcsU, cmd.rcsR, got ? 1 : 0);
     s = base;                      // second record: the exact action applied, unmarked
     s.insert(s.size() - 1, a);
     append(io + "/samples.jsonl", s);
@@ -174,17 +220,41 @@ private:
     if (cmd.untilPe > 0 && pe >= cmd.untilPe) return "periapsis_reached";
     if (cmd.untilAp > 0 && ap >= cmd.untilAp) return "apoapsis_reached";
     if (cmd.untilAlt > 0 && v->GetAltitude() >= cmd.untilAlt) return "altitude_reached";
+    if (cmd.untilApT > 0) {
+      ELEMENTS el{};
+      ORBITPARAM p{};
+      v->GetElements(v->GetSurfaceRef(), el, &p, 0, FRAME_EQU);
+      if (el.e < 1.0 && p.ApT <= cmd.untilApT) return "apoapsis_time_reached";
+    }
     return t >= cmd.maxS ? "heartbeat" : nullptr;
   }
 
-  void control(double simt) {
-    double pe, ap;
-    orbit(pe, ap);
-    double main = cmd.main, hover = cmd.hover;
-    if (pe >= 205.0 || ap >= 990.0) { main = 0; hover = 0; }   // mission limits
-    v->SetThrusterGroupLevel(THGROUP_MAIN, main);
-    v->SetThrusterGroupLevel(THGROUP_HOVER, hover);
+  void setMode(int mode) {
+    for (int m = NAVMODE_KILLROT; m <= NAVMODE_HOLDALT; ++m)
+      if (m != mode) v->DeactivateNavmode(m);
+    if (mode) v->ActivateNavmode(mode);
+  }
 
+  void surfaces(double pitch, double yaw, double roll) {
+    v->SetControlSurfaceLevel(AIRCTRL_ELEVATOR, pitch, true);
+    v->SetControlSurfaceLevel(AIRCTRL_RUDDER, -yaw, true);      // yaw is positive to the left
+    v->SetControlSurfaceLevel(AIRCTRL_AILERON, roll, true);
+  }
+
+  void control(double simt) {
+    v->SetThrusterGroupLevel(THGROUP_MAIN, cmd.main);
+    if (static_cast<int>(cmd.mode) != NAVMODE_HOLDALT) v->SetThrusterGroupLevel(THGROUP_HOVER, cmd.hover);
+    const THGROUP_TYPE lin[3][2] = {{THGROUP_ATT_FORWARD, THGROUP_ATT_BACK}, {THGROUP_ATT_UP, THGROUP_ATT_DOWN},
+                                    {THGROUP_ATT_RIGHT, THGROUP_ATT_LEFT}};
+    const double push[3] = {cmd.rcsF, cmd.rcsU, cmd.rcsR};
+    for (int i = 0; i < 3; ++i)
+      for (int d = 0; d < 2; ++d)
+        v->SetThrusterGroupLevel(lin[i][d], clampd(d ? -push[i] : push[i], 0, 1));
+
+    if (cmd.mode > 0) {      // the autopilot flies the attitude, as when a player presses its button
+      surfaces(0, 0, 0);
+      return;
+    }
     const THGROUP_TYPE rot[] = {THGROUP_ATT_PITCHUP, THGROUP_ATT_PITCHDOWN, THGROUP_ATT_YAWLEFT,
                                 THGROUP_ATT_YAWRIGHT, THGROUP_ATT_BANKLEFT, THGROUP_ATT_BANKRIGHT};
     for (auto g : rot) v->SetThrusterGroupLevel(g, 0);
@@ -192,21 +262,25 @@ private:
 
     const double k = clampd((simt - policyStart) / cmd.ramp, 0, 1);
     const double th = (cmd.pitch0 + (cmd.pitch1 - cmd.pitch0) * k) * D2R, ps = cmd.heading * D2R;
+    const double cb = cos(cmd.bank * D2R), sb = sin(cmd.bank * D2R);      // bank > 0: right wing down
     VECTOR3 f, u, w;
     v->HorizonInvRot(_V(cos(th) * sin(ps), sin(th), cos(th) * cos(ps)), f);
-    v->HorizonInvRot(_V(-sin(th) * sin(ps), cos(th), -sin(th) * cos(ps)), u);
+    v->HorizonInvRot(_V(-sin(th) * sin(ps) * cb + cos(ps) * sb, cos(th) * cb,
+                        -sin(th) * cos(ps) * cb - sin(ps) * sb), u);
     v->GetAngularVel(w);
     const double want[3] = {clampd(atan2(f.y, f.z), -0.3, 0.3),
                             clampd(-atan2(f.x, f.z), -0.3, 0.3),
                             clampd(atan2(u.x, u.y), -0.3, 0.3)};
     const double have[3] = {w.x, w.y, w.z};
+    double l[3];
     for (int i = 0; i < 3; ++i) {
-      const double l = clampd((want[i] - have[i]) * 4.0, -1, 1);
+      l[i] = clampd((want[i] - have[i]) * 4.0, -1, 1);
       // rot[] pairs: (up,down) (left,right) (bankleft,bankright); +w = up, left, bank right
       const THGROUP_TYPE plus = i == 0 ? rot[0] : (i == 1 ? rot[2] : rot[5]);
       const THGROUP_TYPE minus = i == 0 ? rot[1] : (i == 1 ? rot[3] : rot[4]);
-      v->IncThrusterGroupLevel(l >= 0 ? plus : minus, std::fabs(l));
+      v->IncThrusterGroupLevel(l[i] >= 0 ? plus : minus, std::fabs(l[i]));
     }
+    surfaces(l[0], l[1], l[2]);
   }
 
   void check(double simt, double simdt) {
@@ -236,6 +310,7 @@ private:
     PROPELLANT_HANDLE tank = v->GetPropellantHandleByIndex(0);
     v->SetPropellantMass(tank, v->GetPropellantMaxMass(tank));
     pending = nullptr;
+    setMode(0);
     cmd = Command{};
     lastReason = why;
     ++attempt;

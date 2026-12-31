@@ -46,6 +46,21 @@ def orbit(h, vu, ve):
     return (a * (1 - e) - RE) / 1000, (a * (1 + e) - RE) / 1000
 
 
+def time_to_apoapsis(h, vu, ve):
+    """Seconds to the next apoapsis, -1 if the path is open."""
+    r, vt = RE + h, ve + SPIN * (RE + h) / RE
+    energy = (vu * vu + vt * vt) / 2 - GM / r
+    if energy >= 0:
+        return -1.0
+    a = -GM / (2 * energy)
+    e = math.sqrt(max(0.0, 1 - (r * vt) ** 2 / (GM * a)))
+    if e < 1e-6:
+        return -1.0
+    E = math.acos(max(-1.0, min(1.0, (1 - r / a) / e)))
+    E = E if vu >= 0 else 2 * math.pi - E
+    return ((math.pi - (E - e * math.sin(E))) % (2 * math.pi)) * math.sqrt(a ** 3 / GM)
+
+
 def fly(stages, start, drag=1.0):
     """Fly policies from an observation. Returns the state at each stage end and the path."""
     h, vu, ve = start["alt_m"], start["vspeed"], start.get("veast", start["hspeed"])
@@ -53,19 +68,29 @@ def fly(stages, start, drag=1.0):
     t, ends, path, q = 0.0, [], [], 0.0
     for p in stages:
         ts, event = 0.0, None
+        mode = int(p.get("mode", 0))
+        east = math.sin(math.radians(p.get("heading", 90)))   # share of nose-forward thrust going east
         while event is None:
             dt = 0.25 if h < 90000 else 1.0
             k = min(1.0, ts / p["ramp_s"])
             want = p["pitch0"] + (p["pitch1"] - p["pitch0"]) * k
             if not landed:
                 pitch += max(-15 * dt, min(15 * dt, want - pitch))
-            th = math.radians(pitch)
-            pe, ap = orbit(h, vu, ve)
-            on = fuel > 0 and pe < 205 and ap < 990
+            if mode in (3, 4):                                # prograde, retrograde: along the orbit velocity
+                pitch = math.degrees(math.atan2(vu, ve + SPIN)) + (180 if mode == 4 else 0)
+            elif mode == 2:
+                pitch = 0.0
+            th, side = math.radians(pitch), 1.0 if mode in (3, 4) else east
+            on = fuel > 0
             fm, fh = MAIN * p["main"] * on, HOVER * p["hover"] * on
             mass = EMPTY + fuel
-            au = (fm * math.sin(th) + fh * math.cos(th)) / mass
-            ae = (fm * math.cos(th) - fh * math.sin(th)) / mass
+            if mode in (5, 6):                                # out of the orbit plane
+                fm_in = 0.0
+            else:
+                fm_in = fm
+            up = abs(math.cos(th)) if mode in (3, 4) else math.cos(th)
+            au = (fm_in * math.sin(th) + fh * up) / mass
+            ae = (fm_in * math.cos(th) - fh * math.sin(th) * (1 if up == math.cos(th) else -1)) * side / mass
             v = math.hypot(vu, ve)
             rho, sound = air(h)
             q = 0.5 * rho * v * v
@@ -113,6 +138,8 @@ def fly(stages, start, drag=1.0):
                 event = "apoapsis_reached"
             elif p["until_alt_m"] and h >= p["until_alt_m"]:
                 event = "altitude_reached"
+            elif p.get("until_apt_s") and 0 <= time_to_apoapsis(h, vu, ve) <= p["until_apt_s"]:
+                event = "apoapsis_time_reached"
             elif ts >= p["max_s"]:
                 event = "heartbeat"
         ends.append({"t": round(t, 1), "alt_m": round(h, 1), "vspeed": round(vu, 1), "hspeed": round(abs(ve), 1), "veast": round(ve, 1),

@@ -1,6 +1,6 @@
 [
  "System 0 executes one policy at a time every physics step: a pitch ramp, heading, main and hover throttle, until an end condition, a limit or a heartbeat. No forces are added and no trajectory is solved for you.",
- "ShuttlePB has body-fixed engines: main thrusts along the nose, hover along ship up. You steer only by attitude and throttle.",
+ "ShuttlePB has body-fixed engines: main thrusts along the nose, hover along ship up. You steer by throttle, attitude, translation thrusters and the autopilot modes, as a player does.",
  "With heading 90 the nose points east. Main thrust accelerates east. Hover thrust with the nose pitched up is tilted backward and accelerates west; with the nose below the horizon it accelerates east. veast in telemetry is the signed eastward ground speed (negative = moving west); orbit needs about +7380 m/s at 200 km.",
  "Measured: hover 1, pitch 0 for 10 s from the pad gives altitude 119 m, climb 22 m/s; for 20 s 436 m, 40 m/s.",
  "Measured: then main 1, pitch 45 for 10 s gives airspeed 177 m/s, for 20 s 305 m/s at dynamic pressure 43 kPa, using 18 kg of fuel.",

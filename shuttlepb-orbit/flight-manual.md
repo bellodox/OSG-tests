@@ -3,21 +3,18 @@
 Sources: SpaceXpanse Metaverse Simulator user manual (`Doc/SpaceXpanse.txt`) and
 `Src/Vessel/ShuttlePB/ShuttlePB.cpp`, commit 3264a944, MIT license (notice at the end).
 
-## How this maps to your policy
-- You have no keys, stick or instrument panel. You fly only by the policy fields.
+## Cockpit controls and instruments
+- Throttle keys = main and hover. Stick (RCS and, in air, elevator and ailerons) = your pitch,
+  heading and bank, flown for you. Translation keys = rcs_forward, rcs_up, rcs_right.
+- Autopilot buttons = mode: killrot stops rotation, level holds the horizon, prograde/retrograde
+  point along/against the orbital velocity, normal/antinormal across the orbit plane, hold_altitude
+  holds altitude with the hover engine. Prograde is the usual attitude for a burn at apoapsis.
 - "Turn east" is heading 90. "Pitch up/down to N degrees" is pitch0/pitch1.
-- "Prograde" near apoapsis is pitch 0, heading 90.
-- "Apoapsis altitude" (ApA) is ap_km and "periapsis altitude" (PeA) is pe_km. "Cut engines at
-  target apoapsis" is until_ap_km.
-- To detect apoapsis while coasting, set min_vspeed to 0: the policy ends when the climb stops.
-- Attitude thrusters and rotation damping are handled by System 0.
-
-## Telemetry and engine directions
+- "Apoapsis altitude" (ApA) is ap_km, "periapsis altitude" (PeA) is pe_km, ApT is apt_s. "Cut engines
+  at target apoapsis" is until apoapsis_km. "Burn at apoapsis" is until time_to_apoapsis_s, then burn.
 - veast, vnorth: ground speed with direction, m/s. Negative veast means moving west. hspeed is size only.
-- aoa: angle of attack in degrees. pitch: nose above horizon. heading: where the nose points, not
-  where the ship moves.
-- Main engine pushes along the nose (heading 90: east). Hover engine pushes along ship up, so nose-up
-  pitch tilts it backward (west) and nose-down pitch tilts it forward (east).
+- Main engine pushes along the nose. Hover engine pushes along ship up, so nose-up pitch tilts it
+  backward and nose-down pitch tilts it forward.
 
 ## ShuttlePB (from its source)
 - Empty 500 kg, fuel 750 kg, main engine 30000 N along the nose, hover engine 15000 N along ship

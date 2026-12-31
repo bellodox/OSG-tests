@@ -6,10 +6,12 @@ from pathlib import Path
 
 io = Path(sys.argv[1])
 # pitch0 pitch1 ramp_s heading main hover max_s until_alt until_ap until_pe max_dynp min_vs
-LIFT = "0 0 1 90 0 1 60 300 0 0 0 -100000"
-CLIMB = "45 45 1 90 1 0 10 0 0 0 0 -100000"
-COAST = "45 45 1 90 0 0 20 0 0 0 0 -100000"
-PLAN = [LIFT, CLIMB, CLIMB] + [COAST] * 30
+# mode bank rcs_forward rcs_up rcs_right until_apt
+LIFT = "0 0 1 90 0 1 60 300 0 0 0 -100000 0 0 0 0 0 0"
+CLIMB = "45 45 1 90 1 0 10 0 0 0 0 -100000 0 0 0 0 0 0"
+COAST = "45 45 1 90 0 0 20 0 0 0 0 -100000 0 0 0 0 0 0"
+LEVEL = "0 0 1 90 0 0 10 0 0 0 0 -100000 2 0 0 0 0 0"      # autopilot button
+PLAN = [LIFT, CLIMB, CLIMB, LEVEL] + [COAST] * 30
 seen, i, log, end = 0, 0, [], time.time() + 600
 while time.time() < end:
     try:
@@ -36,6 +38,9 @@ checks = {
     "climbs": max(o["alt_m"] for o in log) > first["alt_m"] + 100,
     "ends a policy on its condition": any(o["event"] == "altitude_reached" for o in log),
     "holds 45 deg pitch": any(abs(o["pitch"] - 45) < 10 and o["main"] > 0.9 for o in log),
+    "flies east with the main engine": any(o["veast"] > 20 and o["main"] > 0.9 for o in log),
+    "autopilot button works": any(o["navmode"] == 2 for o in log),
+    "has the orbit instruments": all(k in first for k in ("inc_deg", "apt_s", "ecc", "lon", "mach")),
     "restarts": last["attempt"] == 2 and last["restart"] != "",
     "back on the pad with full fuel": last["landed"] == 1 and abs(last["fuel_kg"] - 750) < 1,
 }

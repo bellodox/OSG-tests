@@ -5,6 +5,9 @@ periapsis of at least 200 km with engines off, within 6 hours of wall-clock time
 
 **Status: in development. No orbit flight has been achieved.**
 
+## Controls
+The agents have the controls of a player (throttles, attitude, translation thrusters, autopilot modes) and the Surface and Orbit instrument readings. Camera views are not given: the language models read text only.
+
 ## System 0, 1 and 2
 | Layer | Implementation |
 |---|---|
