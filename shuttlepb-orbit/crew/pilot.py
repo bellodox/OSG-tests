@@ -384,7 +384,8 @@ class Pilot(Crew):
         return "/".join(str(x) for x in spec) + ("|air" if alt < 30000 else "|thin" if alt < 90000 else "|space")
 
     def ahead(self, obs, spec, seconds=60, correct=True):
-        """The state after flying spec, from OSG Compute, corrected by what this forecast missed before.
+        """The state after flying spec, from OSG Compute, corrected by what this forecast missed before where that has
+        proved closer.
         What the method does not cover comes from the crew's own model."""
         f = foresee.fly(self.compute.call, obs, spec, seconds, predict.air_factors(self.air_table), predict.CEILING)
         if f is None:
@@ -397,7 +398,7 @@ class Pilot(Crew):
         self.record("osg_compute", "forecast", "pilot", {"tool": "osg_interval", "spec": spec, "seconds": seconds,
                     "from": situation(obs)}, {k: round(f[k], 1) for k in ("alt_m", "vspeed", "veast", "pe_km", "ap_km")})
         m = self.misses.get(self.regime(spec, obs["alt_m"]))
-        if correct and m and m[0] >= 5:
+        if correct and m and m[0] >= 10 and m[5] < 0.9 * m[4]:       # only where correcting has been closer
             for key, k in (("alt_m", 1), ("vspeed", 2), ("veast", 3)):
                 f[key] += m[k] / m[0] * f["t"]
             f["hspeed"] = abs(f["veast"])

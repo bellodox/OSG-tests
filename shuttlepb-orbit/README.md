@@ -48,7 +48,8 @@ higher reset height and time acceleration for long coasts (engines off, above 10
   60 s of coasting, 0.6 m after 30 s with the engine on in space, 0.3 m after 15 s in the air. Largest errors are
   hundreds of metres, where the nose turned or the engine changed between two recorded samples.
 - **Checked against flight:** every action flown for 3 to 160 s is compared with its forecast. The difference is kept in
-  OSG per action and height, and after five comparisons it corrects later forecasts.
+  OSG per action and height, and corrects later forecasts only where the corrected
+  ones have been closer.
 - **Similar situations:** every step flown is a point in OSG Multi (height, climb, level speed, peak, low side, time to
   the peak). OSG's nearest-vector search finds past steps like the present one, from any cell, run or goal. Three good
   results are enough to act at once; fewer still weigh in Laya's options and are shown to Granite.

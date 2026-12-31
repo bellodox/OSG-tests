@@ -11,9 +11,9 @@ LIFT = "0 0 1 90 0 1 60 300 0 0 0 -100000 0 0 0 0 0 0"
 CLIMB = "45 45 1 90 1 0 10 0 0 0 0 -100000 0 0 0 0 0 0"
 COAST = "45 45 1 90 0 0 20 0 0 0 0 -100000 0 0 0 0 0 0"
 LEVEL = "0 0 1 90 0 0 10 0 0 0 0 -100000 2 0 0 0 0 0"      # autopilot button
-LIVE = "0 0 1 90 0 0 1 0 0 0 0 -100000 2 0 0 0 0 0 0 1"    # fly for real: the simulator does not wait
+LIVE = "0 0 1 90 0 0 1 0 0 0 0 -100000 2 0 0 0 0 0 1"    # fly for real: the simulator does not wait
 UP = "80 80 1 90 1 0 120 105000 0 0 0 -100000 0 0 0 0 0 0"
-FAST = "0 0 1 90 0 0 20 0 0 0 0 -100000 2 0 0 0 0 0 0 1 10"   # live with 10 times time acceleration, engines off
+FAST = "0 0 1 90 0 0 20 0 0 0 0 -100000 2 0 0 0 0 0 1 10"   # live with 10 times time acceleration, engines off
 PLAN = [LIFT, CLIMB, CLIMB, LEVEL, LIVE, LIVE, LIVE, LIVE, LIVE, UP] + [FAST] * 4 + [COAST] * 60
 seen, i, log, marks, end = 0, 0, [], [], time.time() + 600
 while time.time() < end:
@@ -47,6 +47,7 @@ print(f"hover take-off: {log[1]['t'] - log[0]['t']:.1f} simulated s in {marks[1]
 fast = [m for m in marks if m[2] == FAST]
 rate = (fast[-1][1] - fast[1][1]) / max(1e-3, fast[-1][0] - fast[1][0]) if len(fast) > 2 else 0.0
 print(f"time acceleration: {rate:.1f} simulated s per real s; Moon {first.get('tgt_dist_km', 0):.0f} km away")
+assert all(len(p.split()) in (18, 19, 20) for p in PLAN) and len(LIVE.split()) == 19 and len(FAST.split()) == 20
 checks = {
     "time acceleration of 10 on a live coast": 6 < rate < 12.5,
     "has the Moon instruments": 350000 < first.get("tgt_dist_km", 0) < 415000,
@@ -56,8 +57,8 @@ checks = {
     "holds 45 deg pitch": any(abs(o["pitch"] - 45) < 10 and o["main"] > 0.9 for o in log),
     "flies east with the main engine": any(o["veast"] > 20 and o["main"] > 0.9 for o in log),
     "autopilot button works": any(o["navmode"] == 2 for o in log),
-    "live flight keeps flying while the crew thinks": flown > 0.6 * clock,
-    "live flight is not faster than the clock": 0 < flown < 1.25 * clock,
+    "live flight keeps flying while the crew thinks": flown > 0.85 * clock,
+    "live flight is not faster than the clock": 0 < flown < 1.1 * clock,
     "has the orbit instruments": all(k in first for k in ("inc_deg", "apt_s", "ecc", "lon", "mach")),
     "restarts": last["attempt"] == 2 and last["restart"] != "",
     "back on the pad with full fuel": last["landed"] == 1 and abs(last["fuel_kg"] - 750) < 1,
