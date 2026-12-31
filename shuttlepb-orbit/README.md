@@ -4,39 +4,41 @@ One Metaverse Simulator, one unmodified ShuttlePB with full fuel at Cape Canaver
 periapsis of at least 200 km with engines off, within 6 hours of wall-clock time.
 
 **Status: in development.** The earlier planner mode (`crew/crew.py`, code-computed climbs) reached orbit
-twice (runs 52960088983 and 52972484856). The current mode, where Laya flies by five choices (`crew/pilot.py`), has not yet
-flown in the simulator.
+twice (runs 52960088983 and 52972484856). Training mode (`crew/pilot.py`, below) is new: it has been tested only
+against a stand-in built from the forecast model, not yet shown to learn in the simulator.
 
-## Pilot mode: System 1 flies (`crew/pilot.py`)
+## Training mode: the crew learns to fly (`crew/pilot.py`)
 
-`run.ps1` starts this mode. A flight is five choices made by System 1 (Laya), with a save point at each:
+`run.ps1` starts this mode. The ship is reset again and again until the crew masters the flight or time runs out.
 
-| Moment | Laya chooses |
+| Layer | What it does |
 |---|---|
-| Take-off | hover to 200 m or 1000 m |
-| Leaving hover | main engine, nose 10, 20, 30, 45 or 60 degrees |
-| 20 km | nose 0, 5, 15 or 30 degrees |
-| Peak of the path at 100 km | cut the engine at a peak of 150, 205, 250, 400 or 1000 km |
-| Engine cut | start the orbit burn 300, 60, 12 or 0 s before the peak |
+| System 0, body | The plugin holds engines and nose every physics step and reports the state |
+| System 1, reflex | The state is read every half second of flight and put into a coarse cell (height, climb, east speed, peak, low side). If OSG holds a proven action for the cell, it is flown at once |
+| System 1, judgement | In a new or disputed cell Laya chooses among six candidates. Each shows a one-minute forecast and what flying it there gave before |
+| System 2, brain | Granite is asked when Laya cannot tell the options apart at the furthest point reached, or the same failure repeats. It may run forecasts, search OSG and call any OSG Compute tool, then answers with any engine setting and nose angle (a new action) and a lesson |
 
-- **System 0** (the plugin) holds the command until that part of the flight ends. The engine is not touched
-  between questions.
-- **Save points:** each observation carries the ship's position, velocity, attitude and spin relative to the
-  turning planet, and its fuel. The plugin puts that state back on request. The first save point is restored
-  once as a check; every restore is compared with the saved reading. If they differ, the same choices are
-  flown from the pad instead.
-- **Flight tree in OSG:** every save point, each choice tried from it and how it ended. A failure marks the
-  choice that led to it dead, and the ship goes back to the furthest save point with a choice left. A save
-  point with no choice left marks the choice before it. Later runs read the tree.
-- **Choosing:** Laya sees for each option how often it worked and failed. Its probability is multiplied by
-  the option's success rate in the tree. A choice already known to reach orbit is taken directly.
-- **System 2** (Granite) is asked only when every option at a save point has failed. It proposes up to two
-  other values.
-- **Orbit** found through save points is flown again from the pad without a restore. Only that flight ends
-  the run.
-- No forecasts are given to Laya and there is no crash guard: a crash is a failed choice.
+- **Actions:** hover lift, coast, prograde burn, main engine with the nose at -8 to 80 degrees, and whatever Granite adds.
+- **Learning:** every flight, failed ones too, gives each (cell, action) flown the best progress that followed. A
+  practice flight also raises the value of the earlier actions that led to its start.
+- **Practice:** most flights start from a saved state shortly before the furthest point of the best flight. The
+  first such restore is checked against the saved reading; if it differs, all flights start on the pad.
+- **Training Laya:** her decision layers are retrained between flights on the questions she was asked, answered by
+  what flights showed (`data/laya_examples.jsonl`, `crew/learn_laya.py`). The encoder stays frozen (no GPU). The
+  trained layers are kept in `data/laya_heads.safetensors` when under 90 MB.
+- **Mastery:** five flights from the pad in a row reach orbit, each after 2-10 s of random hovering that the crew
+  did not choose.
+- **Orbit:** low side over 200 km and peak under 990 km. Engines are then off.
+- **Calculations in the choice:** the one-minute forecast (`crew/predict.py`) strongly shapes which actions Laya
+  sees. It is a forecast, never evidence.
+- **Progress while running:** branch `orbit-progress`, file `shuttlepb-orbit/progress.txt`, updated about every
+  10 minutes. `results/<run>/flights.jsonl` has one line per flight: how it ended, score, reflex, Laya and Granite
+  counts.
 
-The sections below describe the planner mode, except Replay, Full log and the restart rules.
+OSG records of this mode: `flight2` (cell, action, progress of every flight; the reflex table is rebuilt from
+them), `action2` (actions Granite added), `lesson`, `calculation`.
+
+The sections below describe the earlier planner mode, except Replay, Full log and the restart rules.
 
 ## Flight behaviour
 - The controller uses control surfaces only in forward flight (angle of attack and slip under 15°). In a vertical climb they pitch the nose up harder than the RCS can hold.
@@ -60,7 +62,7 @@ instructions say so.
 Before the commander plans, a grid of 90 pitch profiles is run through the forecast. Up to three that reach orbit are offered as blocks; the commander chooses, changes or ignores them. A plan that climbs far enough but lacks the last burn gets a calculated coast and prograde burn. These are forecasts; only the simulator decides.
 
 ## Replay
-Each attempt is recorded with the simulator's flight recorder. Unpack `results/run-<id>/replay.tar.gz`,
+Each attempt is recorded with the simulator's flight recorder; training mode keeps the last twelve best and orbit flights. Unpack `results/run-<id>/replay.tar.gz`,
 copy its `Flights` and `Scenarios` folders into the simulator folder and start a scenario under
 `Playback`.
 

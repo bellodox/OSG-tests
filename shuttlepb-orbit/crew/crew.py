@@ -76,7 +76,7 @@ ROLES = {
 
 # name: (low, high, default)
 NUMBERS = {"pitch0": (-90, 90, 0), "pitch1": (-90, 90, 0), "ramp_s": (1, 600, 1), "heading": (0, 360, 90),
-           "main": (0, 1, 0), "hover": (0, 1, 0), "max_s": (1, 3600, 20), "until_alt_m": (0, 1e6, 0),
+           "main": (0, 1, 0), "hover": (0, 1, 0), "max_s": (0.2, 3600, 20), "until_alt_m": (0, 1e6, 0),
            "until_ap_km": (0, 990, 0), "until_pe_km": (0, 990, 0), "max_dynp_pa": (0, 1e7, 0),
            "min_vspeed": (-1e5, 1e4, -1e5), "pre_alt_min": (-1e3, 1e6, -1e3), "pre_alt_max": (-1e3, 2e6, 2e6),
            "mode": (0, 7, 0), "bank": (-180, 180, 0), "rcs_forward": (-1, 1, 0), "rcs_up": (-1, 1, 0),

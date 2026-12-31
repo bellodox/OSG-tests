@@ -6,7 +6,7 @@ New-Item -ItemType Directory -Force $Out, $Data, "$Out/io" | Out-Null
 $Out = (Resolve-Path $Out).Path; $Sim = (Resolve-Path $Sim).Path
 Copy-Item "$PSScriptRoot/orbit.scn" "$Sim/Scenarios/"
 $env:ORBIT_RUN = $Run
-$env:ORBIT_IO = "$Out/io"; $env:ORBIT_CMD_TIMEOUT = "1800"
+$env:ORBIT_IO = "$Out/io"; $env:ORBIT_CMD_TIMEOUT = "1800"; $env:ORBIT_SAMPLE_S = "5"
 # Physical cores or all threads: measure, then use the faster one.
 $bench = (Get-ChildItem $Llama -Recurse -Filter llama-bench.exe | Select-Object -First 1).FullName
 $threads = 2
@@ -39,8 +39,12 @@ try {
   # Replay files: copy Flights and Scenarios into the simulator folder, then open the Playback scenario.
   $replay = "$Out/replay"
   New-Item -ItemType Directory -Force "$replay/Flights", "$replay/Scenarios/Playback" | Out-Null
-  Copy-Item "$Sim/Flights/$Run-a*" "$replay/Flights/" -Recurse -ErrorAction SilentlyContinue
-  Copy-Item "$Sim/Scenarios/Playback/$Run-a*.scn" "$replay/Scenarios/Playback/" -ErrorAction SilentlyContinue
+  # Hundreds of attempts: keep the recordings the pilot marked (best and orbit flights, newest last).
+  foreach ($a in (Get-Content "$Out/keep_attempts.txt" -ErrorAction SilentlyContinue | Select-Object -Last 12)) {
+    $n = "{0}-a{1:d3}" -f $Run, [int]$a
+    Copy-Item "$Sim/Flights/$n" "$replay/Flights/" -Recurse -ErrorAction SilentlyContinue
+    Copy-Item "$Sim/Scenarios/Playback/$n.scn" "$replay/Scenarios/Playback/" -ErrorAction SilentlyContinue
+  }
   $last = (Get-Content "$Out/io/obs.json" -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json).attempt
   if ($last -and (Test-Path "$Sim/Flights/orbit")) {      # the attempt that was flying at the end
     $name = "{0}-a{1:d3}" -f $Run, [int]$last

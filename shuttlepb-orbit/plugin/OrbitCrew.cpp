@@ -35,6 +35,8 @@ public:
     io = d && *d ? d : "io";
     const char* t = getenv("ORBIT_CMD_TIMEOUT");
     timeout = t ? atof(t) : 900.0;
+    const char* every = getenv("ORBIT_SAMPLE_S");
+    if (every && atof(every) > 0) sampleS = atof(every);
     log("start");
   }
 
@@ -60,7 +62,7 @@ public:
   void clbkPostStep(double simt, double simdt, double) override {
     if (!v) return;
     if (!recording) record();      // every attempt is recorded for replay in the simulator
-    if (simt >= nextSample) { append(io + "/samples.jsonl", state(simt)); nextSample = simt + 1.0; }
+    if (simt >= nextSample) { append(io + "/samples.jsonl", state(simt)); nextSample = simt + sampleS; }
     check(simt, simdt);
   }
 
@@ -78,7 +80,7 @@ private:
   std::string why_;
   bool airborne = false, wasAirborne = false, restoring = false, restored = false;
   static constexpr int SAVED = 20;      // flight time, position, velocity, attitude matrix, spin, fuel
-  double target[SAVED] = {};
+  double target[SAVED] = {}, sampleS = 1.0;
 
   void log(const std::string& s) { oapiWriteLog(const_cast<char*>(("OrbitCrew " + s).c_str())); }
   static void append(const std::string& path, const std::string& line) {
@@ -267,7 +269,8 @@ private:
     const std::string base = state(simt);
     std::string s = base;
     s.insert(s.size() - 1, std::string(",\"event\":\"") + event + "\"");
-    append(io + "/samples.jsonl", s);
+    const bool routine = std::string(event) == "heartbeat";     // reflex checks are not logged one by one
+    if (!routine) append(io + "/samples.jsonl", s);
     s.insert(s.size() - 1, savePoint(simt));     // only the observation carries the save point
     if (FILE* f = fopen(tmp.c_str(), "w")) { fputs(s.c_str(), f); fclose(f); }
     for (int i = 0; i < 50 && !MoveFileExA(tmp.c_str(), obs.c_str(), MOVEFILE_REPLACE_EXISTING); ++i)
@@ -275,6 +278,7 @@ private:
     lastReason.clear();
     const ULONGLONG t0 = GetTickCount64();
     bool got = false;
+    int polls = 0;
     while (!got && (GetTickCount64() - t0) < timeout * 1000.0) {
       if (FILE* f = fopen(in.c_str(), "r")) {
         long n = 0;
@@ -290,7 +294,7 @@ private:
           c.ramp = clampd(c.ramp, 1, 600);
           c.main = clampd(c.main, 0, 1);
           c.hover = clampd(c.hover, 0, 1);
-          c.maxS = clampd(c.maxS, 1, 3600);
+          c.maxS = clampd(c.maxS, 0.2, 3600);
           c.mode = std::floor(clampd(c.mode, 0, 7));
           c.bank = clampd(c.bank, -180, 180);
           c.rcsF = clampd(c.rcsF, -1, 1);
@@ -302,7 +306,7 @@ private:
           break;
         }
       }
-      Sleep(100);
+      if (++polls < 4000) SwitchToThread(); else Sleep(2);   // reflex answers arrive within milliseconds
     }
     if (!got) log("command timeout, keeping previous command");
     else readRestore();
@@ -315,7 +319,7 @@ private:
              cmd.rcsF, cmd.rcsU, cmd.rcsR, got ? 1 : 0);
     s = base;                      // second record: the exact action applied, unmarked
     s.insert(s.size() - 1, a);
-    append(io + "/samples.jsonl", s);
+    if (!routine) append(io + "/samples.jsonl", s);
     event = nullptr;
     lastReason.clear();
   }
@@ -323,7 +327,7 @@ private:
   // Which end condition or limit of the running policy has fired, if any.
   const char* ended(double simt) {
     const double t = simt - policyStart;
-    if (t < 1.0) return nullptr;
+    if (t < std::min(1.0, cmd.maxS) - 1e-6) return nullptr;
     double pe, ap;
     orbit(pe, ap);
     VECTOR3 vel = _V(0, 0, 0);

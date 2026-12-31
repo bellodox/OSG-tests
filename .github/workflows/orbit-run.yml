@@ -17,6 +17,7 @@ jobs:
     timeout-minutes: 360
     env:
       MINUTES: ${{ inputs.minutes }}
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/checkout@v7
@@ -60,7 +61,7 @@ jobs:
         run: |
           $keep = "shuttlepb-orbit/results/run-$env:GITHUB_RUN_ID"
           New-Item -ItemType Directory -Force $keep | Out-Null
-          foreach ($f in 'summary.json', 'crew.jsonl', 'io/samples.jsonl', 'io/restarts.jsonl', 'SpaceXpanse.log') {
+          foreach ($f in 'summary.json', 'flights.jsonl', 'training.log', 'crew.jsonl', 'io/samples.jsonl', 'io/restarts.jsonl', 'SpaceXpanse.log') {
             if (Test-Path "out/$f") { Copy-Item "out/$f" $keep }
           }
           if (Test-Path "$keep/samples.jsonl") { tar -czf "$keep/samples.jsonl.tar.gz" -C $keep samples.jsonl; Remove-Item "$keep/samples.jsonl" }
