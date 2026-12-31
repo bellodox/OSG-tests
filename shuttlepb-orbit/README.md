@@ -30,6 +30,7 @@ orbit; or goes above 1000 km.
 | `plugin/` | OrbitCrew simulator plugin (C++) |
 | `orbit.scn` | Launch scenario |
 | `crew/crew.py` | System 1 and 2 crew |
+| `flight-manual.md` | How to fly: excerpts of the simulator user manual and ShuttlePB data, stored in OSG and read by every agent |
 | `knowledge.json` | Vehicle facts and measurements given to the crew through OSG |
 | `crew/osg_bridge.mjs` | Bridge to OSG Multi |
 | `setup-sim.ps1` | Fetches simulator v0.1.6a and builds the plugin |

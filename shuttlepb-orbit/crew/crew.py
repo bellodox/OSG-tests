@@ -185,6 +185,16 @@ class Crew:
         if not self.osg.ask({"op": "notes", "kind": "knowledge", "limit": 1})["items"]:
             for fact in json.loads((here.parent / "knowledge.json").read_text(encoding="utf-8")):
                 self.note("harness", "knowledge", fact)
+        if not self.notes("manual", 1):
+            text = (here.parent / "flight-manual.md").read_text(encoding="utf-8").split("\n## License")[0]
+            for section in text.split("\n## ")[1:]:
+                title, chunk = section.split("\n", 1)[0], ""
+                for line in section.split("\n")[1:]:          # one OSG record holds about 3000 characters
+                    if len(chunk) + len(line) > 2600:
+                        self.note("harness", "manual", f"## {title}\n{chunk}")
+                        chunk = ""
+                    chunk += line + "\n"
+                self.note("harness", "manual", f"## {title}\n{chunk}".strip())
         have = self.policies()
         for seed in SEEDS:
             if seed["name"] not in have:
@@ -203,6 +213,10 @@ class Crew:
 
     def notes(self, kind, limit):
         return self.osg.ask({"op": "notes", "kind": kind, "limit": limit})["items"]
+
+    def manual(self):
+        """The flight manual as stored in OSG. Every System 2 agent reads it."""
+        return "\n".join(n["text"] for n in self.notes("manual", 20))
 
     # ---- capability records -------------------------------------------------
     def publish(self, policy, author, receipts=(), parent=None):
@@ -269,7 +283,8 @@ class Crew:
                    "events": "moments where policies ended or the flight restarted",
                    "policies": "policies flown so far and how they ended",
                    "lessons": "lessons from failed flights",
-                   "knowledge": "vehicle facts and measurements"}
+                   "knowledge": "vehicle facts and measurements",
+                   "manual": "the simulator's flight manual: how to launch into orbit and change it"}
         what = self.system1({"role": ROLES.get(agent, "commander pilot"), "telemetry": json.dumps(brief(obs))},
                             "Which record does `role` most need to judge `telemetry`?", options) or "policies"
         if what == "trend":
@@ -277,6 +292,8 @@ class Crew:
             data = [brief(s) for s in r.get("samples", [])[::-1][::10][::-1]]
         elif what == "events":
             data = [brief(s) for s in self.osg.ask({"op": "events", "n": 8}).get("events", [])]
+        elif what == "manual":
+            data = [n["text"][:1200] for n in self.notes("manual", 20) if n["text"].startswith("## Launching")]
         elif what == "policies":
             data = {n: self.summary(p) for n, p in list(self.policies().items())[-8:]}
         else:
@@ -325,7 +342,7 @@ class Crew:
     def specialist(self, name, problem, obs, attempt):
         compute = self.compute[name]
         what, data = self.observe(name, obs, attempt)
-        system = f"{MISSION}\nYou are the {name}. {ROLES[name]}\nOSG Compute tools: {', '.join(compute.tools)}.\n{TOOL_HELP}"
+        system = f"{MISSION}\nFLIGHT MANUAL:\n{self.manual()}\nYou are the {name}. {ROLES[name]}\nOSG Compute tools: {', '.join(compute.tools)}.\n{TOOL_HELP}"
         user = json.dumps({"now": brief(obs), "problem": problem, what: data})
         reply = None
         for round_ in range(self.a.tool_rounds + 1):
@@ -354,7 +371,7 @@ class Crew:
             advice = dict(zip(ROLES, pool.map(lambda n: self.specialist(n, problem, obs, attempt), ROLES)))
         what, data = self.observe("commander", obs, attempt)
         existing = {n: self.summary(p) for n, p in list(self.policies().items())[-8:]}
-        system = (f"{MISSION}\nYou are the commander and pilot. Create ONE new policy that can start now. "
+        system = (f"{MISSION}\nFLIGHT MANUAL:\n{self.manual()}\nYou are the commander and pilot. Create ONE new policy that can start now. "
                   "End your reply with the policy as one JSON object with all the fields.")
         user = json.dumps({"now": brief(obs), "problem": problem, "advice": advice, "tried": existing, what: data})
         text = self.llm(system, user, self.a.max_tokens * 2, bool(self.a.thinking))
