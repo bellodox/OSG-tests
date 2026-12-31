@@ -4,6 +4,8 @@
 // and the autopilot modes. No artificial forces, no trajectory solver. A policy runs until
 // an end condition, a limit or its heartbeat; that event is published and the crew is asked again.
 // The simulation is held while the crew decides, so their thinking time costs no flight time.
+// Save points: every observation carries the ship's state in the planet's rotating frame and its fuel.
+// restore.txt beside cmd.txt puts that state back (kind 1) or returns the ship to the pad (kind 0).
 #define STRICT
 #include <windows.h>
 #include <algorithm>
@@ -47,7 +49,9 @@ public:
       v->GetStatusEx(&pad);          // exact pad state, restored on every restart
       flightStart = simt;
     }
-    if (pending) restart(simt, pending);   // DefSetStateEx is only safe before the state update
+    if (restoring) { restore(simt); return; }   // DefSetStateEx is only safe before the state update
+    if (pending) restart(simt, pending);
+    if (restored) { event = "restored"; restored = false; }   // one step later the state is in force
     if (!event) event = ended(simt);
     if (event) decide(simt);
     control(simt);
@@ -72,7 +76,9 @@ private:
   const char* pending = nullptr;
   const char* event = "start";
   std::string why_;
-  bool airborne = false, wasAirborne = false;
+  bool airborne = false, wasAirborne = false, restoring = false, restored = false;
+  static constexpr int SAVED = 20;      // flight time, position, velocity, attitude matrix, spin, fuel
+  double target[SAVED] = {};
 
   void log(const std::string& s) { oapiWriteLog(const_cast<char*>(("OrbitCrew " + s).c_str())); }
   static void append(const std::string& path, const std::string& line) {
@@ -172,6 +178,87 @@ private:
     return std::string(b) + instruments() + "}";
   }
 
+  static MATRIX3 transposed(const MATRIX3& m) {
+    MATRIX3 t = {m.m11, m.m21, m.m31, m.m12, m.m22, m.m32, m.m13, m.m23, m.m33};
+    return t;
+  }
+
+  // The ship's state relative to the turning planet, so it can be put back at any later time.
+  std::string savePoint(double simt) {
+    MATRIX3 R, Rv;
+    oapiGetRotationMatrix(pad.rbody, &R);
+    v->GetRotationMatrix(Rv);
+    VECTOR3 rp, rv, w;
+    v->GetRelativePos(pad.rbody, rp);
+    v->GetRelativeVel(pad.rbody, rv);
+    v->GetAngularVel(w);
+    const VECTOR3 p = tmul(R, rp), q = tmul(R, rv);
+    const MATRIX3 A = mul(transposed(R), Rv);
+    char b[900];
+    snprintf(b, sizeof b,
+      ",\"save\":[%.2f,%.3f,%.3f,%.3f,%.5f,%.5f,%.5f,%.10f,%.10f,%.10f,%.10f,%.10f,%.10f,%.10f,%.10f,%.10f,"
+      "%.7f,%.7f,%.7f,%.4f]",
+      simt - flightStart, p.x, p.y, p.z, q.x, q.y, q.z, A.m11, A.m12, A.m13, A.m21, A.m22, A.m23, A.m31,
+      A.m32, A.m33, w.x, w.y, w.z, v->GetFuelMass());
+    return b;
+  }
+
+  void restore(double simt) {
+    append(io + "/restarts.jsonl", state(simt));
+    log("restore");
+    keepRecording();
+    const double* x = target;
+    MATRIX3 R;
+    oapiGetRotationMatrix(pad.rbody, &R);
+    const MATRIX3 A = {x[7], x[8], x[9], x[10], x[11], x[12], x[13], x[14], x[15]};
+    const MATRIX3 Rv = mul(R, A);
+    VESSELSTATUS2 s{};
+    s.version = 2;
+    v->GetStatusEx(&s);
+    s.flag = VS_THRUSTRESET;
+    s.status = 0;
+    s.rbody = pad.rbody;
+    s.rpos = mul(R, _V(x[1], x[2], x[3]));
+    s.rvel = mul(R, _V(x[4], x[5], x[6]));
+    s.arot = _V(atan2(Rv.m23, Rv.m33), -asin(clampd(Rv.m13, -1, 1)), atan2(Rv.m12, Rv.m11));
+    s.vrot = _V(x[16], x[17], x[18]);
+    v->DefSetStateEx(&s);
+    v->SetPropellantMass(v->GetPropellantHandleByIndex(0), x[19]);
+    surfaces(0, 0, 0);
+    setMode(0);
+    cmd = Command{};
+    pending = nullptr;
+    restoring = false;
+    restored = true;
+    lastReason = "restored";
+    ++attempt;
+    flightStart = simt - x[0];
+    tiltedFor = lastSpeed = 0;
+    airborne = wasAirborne = false;
+    policyStart = simt;
+    event = nullptr;
+  }
+
+  // A restore request written with the command of this observation.
+  void readRestore() {
+    const std::string path = io + "/restore.txt";
+    FILE* f = fopen(path.c_str(), "r");
+    if (!f) return;
+    long n = 0;
+    int kind = -1, k = 0;
+    double x[SAVED];
+    if (fscanf(f, "%ld %d", &n, &kind) == 2)
+      while (k < SAVED && fscanf(f, "%lf", &x[k]) == 1) ++k;
+    fclose(f);
+    remove(path.c_str());
+    if (n != seq) return;
+    if (kind == 0) pending = "rewind";
+    else if (kind == 1 && k == SAVED) {
+      std::copy(x, x + SAVED, target);
+      restoring = true;
+    }
+  }
+
   // Publish the observation and wait for the matching command file.
   void decide(double simt) {
     ++seq;
@@ -181,6 +268,7 @@ private:
     std::string s = base;
     s.insert(s.size() - 1, std::string(",\"event\":\"") + event + "\"");
     append(io + "/samples.jsonl", s);
+    s.insert(s.size() - 1, savePoint(simt));     // only the observation carries the save point
     if (FILE* f = fopen(tmp.c_str(), "w")) { fputs(s.c_str(), f); fclose(f); }
     for (int i = 0; i < 50 && !MoveFileExA(tmp.c_str(), obs.c_str(), MOVEFILE_REPLACE_EXISTING); ++i)
       Sleep(20);   // the reader may hold the old file for a moment
@@ -217,6 +305,7 @@ private:
       Sleep(100);
     }
     if (!got) log("command timeout, keeping previous command");
+    else readRestore();
     policyStart = simt;
     char a[600];
     snprintf(a, sizeof a, ",\"applied\":{\"pitch0\":%.2f,\"pitch1\":%.2f,\"ramp_s\":%.1f,\"heading\":%.1f,"

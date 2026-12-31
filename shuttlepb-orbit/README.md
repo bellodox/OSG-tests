@@ -4,25 +4,37 @@ One Metaverse Simulator, one unmodified ShuttlePB with full fuel at Cape Canaver
 periapsis of at least 200 km with engines off, within 6 hours of wall-clock time.
 
 **Status: in development.** The earlier planner mode (`crew/crew.py`, code-computed climbs) reached orbit
-twice (runs 52960088983 and 52972484856). The current mode, where Laya flies (`crew/pilot.py`), is untested
-with the real model.
+twice (runs 52960088983 and 52972484856). The current mode, where Laya flies by five choices (`crew/pilot.py`), has not yet
+flown in the simulator.
 
 ## Pilot mode: System 1 flies (`crew/pilot.py`)
 
-`run.ps1` starts this mode.
+`run.ps1` starts this mode. A flight is five choices made by System 1 (Laya), with a save point at each:
 
-- **System 0** (the plugin) holds the engine setting and nose angle between decisions.
-- **System 1** (Laya) decides at every check: hover, main engine, engine off, orbit burn along the flight
-  path, and the nose change (-30, -10, 0, +10, +30 degrees). After 10 decisions it can also ask the commander.
-- **System 2** (Granite) writes a short plan at the start, after a restart for a new reason or after every
-  third restart, and when Laya asks. It does not fly.
-- **OSG** holds each decision and its result. For each option Laya sees how often it was tried in similar
-  moments, how often those flights reached orbit or crashed, and the gain in eastward speed, height and
-  peak. Stored flights from earlier runs are read in too. Laya gets no forecasts.
-- **Set by code:** when the next check happens (10 to 60 s, engine marks, fast falling), heading east, and
-  a crash guard. The guard overrides Laya when the ground is under a minute away or the peak is near the
-  1000 km restart limit. Every override is logged and counted (`guard_overrides`).
-- Each Laya call records how much of the question was cut off (`fit`); Laya reads 512 tokens at most.
+| Moment | Laya chooses |
+|---|---|
+| Take-off | hover to 200 m or 1000 m |
+| Leaving hover | main engine, nose 10, 20, 30, 45 or 60 degrees |
+| 20 km | nose 0, 5, 15 or 30 degrees |
+| Peak of the path at 100 km | cut the engine at a peak of 150, 205, 250, 400 or 1000 km |
+| Engine cut | start the orbit burn 300, 60, 12 or 0 s before the peak |
+
+- **System 0** (the plugin) holds the command until that part of the flight ends. The engine is not touched
+  between questions.
+- **Save points:** each observation carries the ship's position, velocity, attitude and spin relative to the
+  turning planet, and its fuel. The plugin puts that state back on request. The first save point is restored
+  once as a check; every restore is compared with the saved reading. If they differ, the same choices are
+  flown from the pad instead.
+- **Flight tree in OSG:** every save point, each choice tried from it and how it ended. A failure marks the
+  choice that led to it dead, and the ship goes back to the furthest save point with a choice left. A save
+  point with no choice left marks the choice before it. Later runs read the tree.
+- **Choosing:** Laya sees for each option how often it worked and failed. Its probability is multiplied by
+  the option's success rate in the tree. A choice already known to reach orbit is taken directly.
+- **System 2** (Granite) is asked only when every option at a save point has failed. It proposes up to two
+  other values.
+- **Orbit** found through save points is flown again from the pad without a restore. Only that flight ends
+  the run.
+- No forecasts are given to Laya and there is no crash guard: a crash is a failed choice.
 
 The sections below describe the planner mode, except Replay, Full log and the restart rules.
 
@@ -132,6 +144,8 @@ The `guide` record lists every kind, what it answers and when to use it.
 |---|---|
 | `guide` | how and why to retrieve the rest |
 | `debrief` | per run: outcome, best plan, how flights ended, speed |
+| `savepoint`, `flight_tree` | pilot mode: the ship's state at each question, and which choices were tried from it |
+| `outcome`, `branch` | pilot mode: how each choice and each flight path ended |
 | `evidence` | each flown stage: command, state before and after, outcome |
 | `skill` | tested blocks: a stage that reached its limit in the simulator, with start state, gain and failure count. The commander flies one again with `{"use": id}` |
 | `revision` | for every revised plan: what failed, why, what changed, and what came of it |

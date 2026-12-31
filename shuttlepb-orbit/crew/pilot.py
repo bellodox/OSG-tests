@@ -1,58 +1,52 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Pilot mode: System 1 (Laya) flies.
+"""Pilot mode: System 1 (Laya) flies, by answering five questions with a save point at each.
 
-At every check Laya picks the engine setting and the nose pitch. Each option says what happened when it
-was taken in similar moments of earlier flights, read from the telemetry stored in OSG. Nothing is
-forecast. System 2 (Granite) writes a short plan before take-off, after a restart, and when Laya asks.
-System 0 (the plugin) holds the chosen setting until the next check. Code overrides Laya only to prevent
-a crash, and every override is logged."""
-import argparse, json, math, time
+A flight is five choices: hover height, nose leaving hover, nose above 20 km, engine cut, orbit burn time.
+System 0 (the plugin) holds the chosen command until that part of the flight ends; the engine is not
+touched between questions. The ship's exact state is saved at every question and stored in OSG with each
+choice tried from it and how it ended: a flight tree. A failure marks the choice that led to it and the
+ship goes back to the nearest save point with a choice left. Laya's preference and the tree's results
+pick the next choice together. System 2 (Granite) is asked only when every choice at a save point has
+failed, for other values to try. Orbit found through save points is flown again from the pad."""
+import argparse, json, time
 
 from crew import Crew, MODES, clean_policy
 
 GOAL = "orbit: low side over 200 km, peak under 990 km, then engine off"
-PITCH = {"up30": 30, "up10": 10, "hold": 0, "down10": -10, "down30": -30}
-ENGINE = {"hover": "hover up", "main": "engine on", "off": "engine off", "prograde": "orbit burn",
-          "ask": "ask commander"}      # short: Laya cuts each option to about 35 tokens
-AP_MARKS = (50, 100, 150, 200, 210, 220, 230, 250, 300, 500, 990)    # km: wake Laya when the peak passes
-PE_MARKS = (-1000, 0, 100, 201)                                      # km: and when the low side passes
-APT_MARKS = (120, 60, 30, 10)                                        # s before the peak, when coasting high
+TREE = 1                    # stored trees are read only if their moments mean the same
+# name, question, first options, range for values System 2 proposes, option text
+MOMENTS = [
+    ("hover", "how high to hover after take-off?", [200, 1000], (100, 3000), "hover to {} m"),
+    ("nose", "nose angle when leaving hover?", [10, 20, 30, 45, 60], (5, 85), "main engine, nose {} deg up"),
+    ("nose20", "nose angle above 20 km?", [0, 5, 15, 30], (-10, 45), "nose {} deg up"),
+    ("cut", "at what peak height cut the engine?", [150, 205, 250, 400, 1000], (120, 990), "cut at {} km peak"),
+    ("lead", "how long before the peak start the orbit burn?", [300, 60, 12, 0], (0, 900),
+     "burn {} s before the peak"),
+]
+STAGES = ["hover", "nose", "nose20", "cut", "coast"]      # what System 0 flies after each choice
+SEEN = ("alt_m", "vspeed", "veast", "pitch", "fuel_kg", "ap_km")
 SHARED = f"""You are the commander of ShuttlePB PB-01, to be flown from the pad at Cape Canaveral into orbit.
 {GOAL}
 Vehicle: empty 500 kg, full fuel 750 kg, main engine 30000 N along the nose, hover engine 15000 N upward,
-exhaust velocity 50000 m/s, small wings (air matters below 80 km). The planet turns east; orbit needs about
-7380 m/s of east speed at 200 km. You do not fly. A pilot picks, every 10 to 60 seconds, one engine setting
-(hover, main, off, prograde burn) and a nose pitch change. You write a short plan in plain words for the
-pilot: which setting and pitch at which height or speed, when to cut, when to burn."""
+small wings. A pilot flies it in five choices: hover height, nose angle leaving hover, nose angle above
+20 km, the peak height at which the engine is cut, and how long before the peak the orbit burn starts.
+You are asked only when every value tried at one of these has failed: propose other values."""
 
 
-def commanded(applied, pitch, seconds):
-    """A command as the pilot's two choices: engine, and the nose pitch it asked for at its end."""
-    if applied["main"] > 0:
-        if int(applied["mode"]) == MODES.index("prograde"):
-            return "prograde", None, pitch
-        end = applied["pitch0"] + (applied["pitch1"] - applied["pitch0"]) * min(1.0, seconds / max(1, applied["ramp_s"]))
-        d = end - pitch
-        move = "up30" if d >= 20 else "up10" if d >= 5 else "down30" if d <= -20 else "down10" if d <= -5 else "hold"
-        return "main", move, end
-    return ("hover" if applied["hover"] > 0 else "off"), None, pitch
+def parts(key):
+    return key.split("/") if key else []
 
 
-def moment(s, pitch):
-    return {"landed": int(bool(s.get("landed"))), "alt": s["alt_m"] / 1000, "veast": s.get("veast", s["hspeed"]),
-            "vs": s["vspeed"], "ap": max(0.0, min(1000.0, s["ap_km"])), "pe": max(-1000.0, min(1000.0, s["pe_km"])),
-            "apt": max(0.0, min(1000.0, s.get("apt_s", 0))), "pitch": pitch}
+def seen(obs):
+    return {k: obs.get(k, 0) for k in SEEN}
 
 
-SCALE = {"alt": 8, "veast": 600, "vs": 120, "ap": 40, "pe": 200, "pitch": 30}
-
-
-def far(a, b):
-    total = sum(((a[k] - b[k]) / v) ** 2 for k, v in SCALE.items())
-    if a["alt"] > 80 and b["alt"] > 80:
-        total += ((a["apt"] - b["apt"]) / 200) ** 2
-    return math.sqrt(total)
+def differs(before, after):
+    """What a restore did not give back. The second reading is one physics step later."""
+    limit = {"alt_m": 5 + 0.05 * abs(before["vspeed"]), "vspeed": 3, "veast": 3, "pitch": 2, "fuel_kg": 1,
+             "ap_km": 2 + 0.01 * abs(before["ap_km"])}
+    return {k: round(after.get(k, 0) - before[k], 2) for k in SEEN if abs(after.get(k, 0) - before[k]) > limit[k]}
 
 
 class Pilot(Crew):
@@ -60,135 +54,144 @@ class Pilot(Crew):
         super().__init__(a)
         if not self.laya:
             raise SystemExit("pilot mode needs System 1 (Laya), and it did not load")
-        self.pitch, self.plan_text, self.asked, self.last = 0.0, None, 0, "none"
-        self.reasons, self.since_plan = set(), 0
-        self.stats.update(pilot_choices=0, guard_overrides=0, laya_errors=0, commander_plans=0)
-        self.learn()
+        self.path, self.forced, self.winning = [], [], []
+        self.stage = self.target = None
+        self.started_tree = self.checked = self.confirm = self.confirming = self.halted = False
+        self.can_restore = self.continuous = True
+        self.stats.update(pilot_choices=0, crashes=0, restores=0, rewinds=0, laya_errors=0, commander_proposals=0)
+        self.load_tree()
 
     def shared_prompt(self):
         return SHARED
 
-    # ---- past flights ---------------------------------------------------------
-    def stream(self, run, attempt, count):
-        out = []
-        for start in range(1, count + 1, 500):
-            r = self.osg.ask({"op": "range", "run": run, "attempt": attempt, "from": start, "n": 500})
-            out += r.get("samples", [])
-        return out
+    # ---- the flight tree, kept in OSG ------------------------------------------------
+    def stored(self, kind):
+        return [r for r in (json.loads(n["text"]) for n in self.notes(kind, 10**6)) if r.get("t") == TREE]
 
-    def learn(self, flying=None):
-        """Turn each finished flight in OSG telemetry into one record per command: the moment, the choice,
-        what it gained, and how the flight ended. Once per flight; flights of any run count."""
-        done = {json.loads(n["text"])["f"] for n in self.notes("pilot_flight", 10**6)}
-        streams = self.osg.ask({"op": "streams"}).get("streams") or []
-        for x in streams:
-            run, attempt, f = x["runId"], x["epoch"], f'{x["runId"]}/{x["epoch"]}'
-            if f in done or (run, attempt) == flying:
-                continue
-            samples = self.stream(run, attempt, x["samples"])
-            acts = [i for i, s in enumerate(samples) if "applied" in s]
-            if not acts:
-                continue
-            orbit = any(s["pe_km"] >= 200 and s["ap_km"] < 1000 and not s["main"] and not s["hover"] for s in samples)
-            end = "orbit" if orbit else "no orbit"
-            later = next((y for y in streams if y["runId"] == run and y["epoch"] == attempt + 1), None)
-            if later and not orbit:
-                first = self.stream(run, attempt + 1, min(5, later["samples"]))
-                end = "crash: " + next((s["restart"] for s in first if s.get("restart")), "restart")
-            pitch, path, before = 0.0, [], None
-            for n, i in enumerate(acts):
-                a = samples[i]
-                b = samples[acts[n + 1]] if n + 1 < len(acts) else samples[-1]
-                seconds = b["t"] - a["t"]
-                if seconds < 0.5:
-                    continue
-                engine, move, after = commanded(a["applied"], pitch, seconds)
-                m = moment(a, pitch)
-                gain = [round(b.get("veast", 0) - a.get("veast", 0)), round((b["alt_m"] - a["alt_m"]) / 1000, 2),
-                        round(max(-500.0, min(500.0, b["ap_km"] - a["ap_km"])), 1)]
-                self.note("historian", "pilot", json.dumps({"f": f, "m": {k: round(v, 1) for k, v in m.items()},
-                          "a": [engine, move], "d": gain, "s": round(seconds, 1), "o": end}, separators=(",", ":")))
-                step = f"{engine}{f' nose {after:.0f}' if engine == 'main' else ''}"
-                if engine != before or (engine == "main" and abs(after - pitch) >= 5 and len(path) < 8):
-                    path.append(f"{a['alt_m'] / 1000:.0f} km: {step}")
-                pitch, before = after, engine
-            self.note("historian", "pilot_flight", json.dumps({"f": f, "end": end, "path": path[:12],
-                      "peak_km": round(min(1000, max((s["ap_km"] for s in samples if not s["landed"]), default=0)))},
-                      separators=(",", ":")))
-        self.records = [json.loads(n["text"]) for n in self.notes("pilot", 10**6)]
-        self.flights_seen = [json.loads(n["text"]) for n in self.notes("pilot_flight", 10**6)]
-
-    def similar_moments(self, obs):
-        now = moment(obs, self.pitch)
-        found = [(far(now, r["m"]), r) for r in self.records if r["m"]["landed"] == now["landed"]]
-        return [r for d, r in sorted(found, key=lambda x: x[0])[:40] if d <= 3]
+    def load_tree(self):
+        """Save points, choices and results of every earlier run."""
+        self.tree, self.counts = {}, {}
+        for r in self.stored("savepoint"):
+            self.tree.setdefault(r["k"], self.blank(r["k"], r["save"], r["seen"]))
+        for r in self.stored("flight_tree"):
+            if r["k"] in self.tree:
+                self.tree[r["k"]]["o"].update(r["o"])
+                self.tree[r["k"]]["x"] = r["x"]
+        for r in self.stored("outcome"):
+            self.counts.setdefault((r["q"], r["v"]), [0, 0])[0 if r["ok"] else 1] += 1
+        self.log({"tree_loaded": len(self.tree)})
 
     @staticmethod
-    def told(records):
-        """What a choice did in similar moments, in words."""
-        if not records:
-            return "never tried"
-        n = len(records)
-        orbit = sum(r["o"] == "orbit" for r in records)
-        crash = sum(r["o"].startswith("crash") for r in records)
-        east, height, peak = (sum(r["d"][k] * 20 / max(20, r["s"]) for r in records) / n for k in range(3))
-        return f"{n}x, orbit {orbit}, crash {crash}; east{east:+.0f} up{height:+.0f} peak{peak:+.0f}"
+    def blank(key, save, state):
+        return {"save": save, "seen": state, "x": False,
+                "o": {str(v): "untried" for v in MOMENTS[len(parts(key))][2]}}
 
-    # ---- the commander --------------------------------------------------------
+    def put(self, actor, kind, record):
+        self.note(actor, kind, json.dumps({"t": TREE, **record}, separators=(",", ":")))
+
+    def keep(self, key):
+        self.put("historian", "flight_tree", {"k": key, "o": self.tree[key]["o"], "x": self.tree[key]["x"]})
+
+    def count(self, depth, value, ok, why):
+        name = MOMENTS[depth][0]
+        self.counts.setdefault((name, value), [0, 0])[0 if ok else 1] += 1
+        self.put("historian", "outcome", {"q": name, "v": value, "ok": ok, "why": why})
+
+    def alive(self, key):
+        p = parts(key)
+        return all(self.tree.get("/".join(p[:i]), {}).get("o", {}).get(p[i]) != "dead" for i in range(len(p)))
+
+    def deepest(self):
+        """The save point furthest into a flight that still has a choice left."""
+        if "" not in self.tree:
+            return ""
+        left = [k for k, n in self.tree.items() if self.alive(k) and any(s != "dead" for s in n["o"].values())]
+        return max(left, key=lambda k: len(parts(k))) if left else None
+
+    def labels(self, path):
+        return [MOMENTS[i][4].format(v) for i, v in enumerate(path)]
+
+    def fail(self, reason):
+        """A branch ended without orbit: blame its last choice, then whatever has no choice left."""
+        if self.confirming:          # the save points did not stand for a whole flight
+            self.confirming, self.can_restore = False, False
+            self.stats["full_flight_failed"] = reason
+        self.stage, self.forced = None, []
+        if not self.path:
+            return
+        self.log({"branch": self.labels(self.path), "end": reason})
+        self.put("historian", "branch", {"run": self.a.run, "path": self.path, "end": reason})
+        self.kill(self.path, reason)
+        self.path = []
+
+    def kill(self, path, reason):
+        depth, key, value = len(path) - 1, "/".join(path[:-1]), path[-1]
+        node = self.tree[key]
+        node["o"][value] = "dead"
+        self.count(depth, value, False, reason)
+        if all(s == "dead" for s in node["o"].values()) and not node["x"]:
+            node["x"] = True
+            for v in self.propose(depth, node, reason):
+                node["o"][v] = "untried"
+        self.keep(key)
+        if depth and all(s == "dead" for s in node["o"].values()):
+            self.kill(path[:-1], "every choice after it failed")
+
+    # ---- System 2: only when a save point has nothing left -------------------------------
+    def propose(self, depth, node, reason):
+        name, question, _, (low, high), _ = MOMENTS[depth]
+        task = (f"Question: {question}\nTried and failed: {', '.join(node['o'])}. Last failure: {reason}.\n"
+                f"State at this question: {json.dumps(node['seen'])}\n"
+                f"Propose two other values between {low} and {high}. Reply with JSON.")
+        schema = {"type": "object", "required": ["values"], "properties": {
+            "values": {"type": "array", "maxItems": 2, "items": {"type": "number"}}}}
+        try:
+            raw = json.loads(self.llm(task, 100, False, schema))["values"]
+            values = [f"{v:g}" for v in (round(float(x)) for x in raw) if low <= v <= high]
+        except Exception as e:
+            self.log({"system2_error": repr(e)})
+            values = []
+        new = [v for v in dict.fromkeys(values) if v not in node["o"]][:2]
+        self.stats["commander_proposals"] += len(new)
+        self.put("commander", "proposal", {"q": name, "tried": list(node["o"]), "new": new})
+        return new
+
+    # ---- System 1: the five questions -------------------------------------------------
     def brief_now(self, obs):
         return (f"{'on the pad, ' if obs['landed'] else ''}height {obs['alt_m'] / 1000:.1f} km, climbing "
                 f"{obs['vspeed']:.0f} m/s, east speed {obs.get('veast', 0):.0f} m/s, peak of path {obs['ap_km']:.0f} km, "
-                f"low side {obs['pe_km']:.0f} km, {obs.get('apt_s', -1):.0f} s to the peak, fuel {obs['fuel_kg']:.0f} kg, "
-                f"nose {obs['pitch']:.0f} deg")
+                f"fuel {obs['fuel_kg']:.0f} kg, nose {obs['pitch']:.0f} deg")
 
-    def plan_for(self, obs, problem):
-        best = sorted(self.flights_seen, key=lambda x: (x["end"] != "orbit", -x["peak_km"]))[:3]
-        history = "\n".join(f'{x["end"]}: ' + "; ".join(x["path"][:8]) for x in best) or "none yet"
-        task = (f"EARLIER FLIGHTS (what was commanded at which height):\n{history[:1500]}\n"
-                f"NOW: {self.brief_now(obs)}\n{problem}\nWrite the plan for the pilot, at most 80 words, plain text.")
-        try:
-            text = self.llm(task, 150, False).strip()
-        except Exception as e:
-            self.log({"system2_error": repr(e)})
-            return
-        if text:
-            self.plan_text = text[:400]
-            self.stats["commander_plans"] += 1
-            self.note("commander", "pilot_plan", json.dumps({"problem": problem, "plan": self.plan_text}))
-
-    # ---- System 1 flies -------------------------------------------------------
-    def choose(self, obs, may_ask):
-        near = self.similar_moments(obs)
-        if obs["landed"]:
-            engines = ["hover", "main"]
-        else:
-            engines = ["main", "off", "prograde"] + (["hover"] if obs["alt_m"] < 2000 else []) + (["ask"] if may_ask else [])
-        criteria = {e: ENGINE[e] + ("" if e == "ask" else " - " + self.told([r for r in near if r["a"][0] == e]))
-                    for e in engines}
-        pitches = {k: f"nose {max(-30, min(90, self.pitch + d)):.0f} - "
-                      + self.told([r for r in near if r["a"] == ["main", k]]) for k, d in PITCH.items()}
-        state = {"now": self.brief_now(obs), "goal": GOAL, "key": "Nx = past tries; east m/s, up km, peak km gained",
-                 "plan": self.plan_text or "none", "last": self.last}
-        questions = {"engine": {"type": "choice", "criteria": criteria, "instructions": "Pilot: engine now?"},
-                     "pitch": {"type": "choice", "criteria": pitches, "instructions": "Pilot: nose now?"}}
-        began = time.time()
+    def choose(self, obs, depth, node):
+        name, question, _, _, text = MOMENTS[depth]
+        left = [v for v, s in node["o"].items() if s != "dead"]
+        known = [v for v in left if node["o"][v] == "orbit"]
+        if known or len(left) == 1:
+            return (known or left)[0], "osg"
+        counts = {v: self.counts.get((name, v), [0, 0]) for v in left}
+        criteria = {v: f"{text.format(v)} - " + (f"worked {ok}, failed {bad}" if ok + bad else "never tried")
+                    for v, (ok, bad) in counts.items()}
+        state = {"now": self.brief_now(obs), "goal": GOAL, "record": "each option says how it ended before"}
+        questions = {name: {"type": "choice", "criteria": criteria, "instructions": "Pilot: " + question}}
+        began, r = time.time(), None
         try:
             r = self.laya.predict(state, questions)
-            engine, move = r["answers"]["engine"]["choice"], r["answers"]["pitch"]["choice"]
-            assert engine in criteria and move in PITCH
-        except Exception as e:                        # recorded; the last setting stays
+            answer = r["answers"][name]
+            own, p = answer["choice"], answer["probabilities"]
+        except Exception as e:                        # recorded; the tree's results alone decide
             self.stats["laya_errors"] += 1
             self.log({"laya_error": repr(e)})
-            r, engine, move = None, self.last.split()[0] if self.last.split()[0] in engines else engines[0], "hold"
+            own, p = None, {v: 1.0 for v in left}
         took = time.time() - began
-        fit = self.fit_of(state, questions)
+        score = {v: p.get(v, 0) * (counts[v][0] + 1) / (sum(counts[v]) + 2) for v in left}
+        value = max(left, key=score.get)
         self.stats["system1_calls"] += 1
+        self.stats["pilot_choices"] += 1
         self.stats["system1_seconds"] = round(self.stats["system1_seconds"] + took, 2)
-        self.record("system1", "laya", "pilot", {"state": state, "questions": questions, "similar": len(near), "fit": fit}, r,
-                    round(took, 3))
-        self.note("pilot", "choice", json.dumps({"t": round(obs["t"]), "now": state["now"], "similar": len(near),
-                  "engine": engine, "pitch": move}, separators=(",", ":")))
-        return engine, move
+        self.record("system1", "laya", "pilot", {"state": state, "questions": questions,
+                    "fit": self.fit_of(state, questions)}, r, round(took, 3))
+        self.put("pilot", "choice", {"q": name, "laya": own, "flown": value, "p": p, "counts": counts})
+        return value, "system1+osg"
 
     def fit_of(self, state, questions):
         """How much of the question Laya could read: tokens per option if cut, state tokens dropped."""
@@ -205,91 +208,194 @@ class Pilot(Crew):
         except Exception as e:
             return {"unmeasured": repr(e)[:120]}
 
-    def guard(self, obs):
-        """Only what prevents a crash or a restart: (engine, pitch, reason) or None."""
-        if not obs["landed"] and obs["alt_m"] < 60000 and obs["vspeed"] < -5 and obs["alt_m"] / -obs["vspeed"] < 60:
-            low = obs["alt_m"] < 2000
-            return "hover" if low else "main", self.pitch if low else 45.0, "about to hit the ground"
-        if obs["ap_km"] >= 900 and (obs["main"] > 0 or obs["hover"] > 0):
-            return "off", self.pitch, "peak close to the 1000 km restart limit"
-        return None
-
-    def command(self, engine, pitch, obs, why):
-        thrust = engine in ("hover", "main", "prograde")
-        alt, apt = obs["alt_m"], obs.get("apt_s", -1)
-        if thrust:
-            seconds = 10 if alt < 2000 else 20
+    # ---- System 0 commands ----------------------------------------------------------
+    def command(self, name, obs):
+        v = [float(x) for x in self.path]
+        if name == "hover":
+            p = {"hover": 1, "until_alt_m": v[0]}
+        elif name == "nose":
+            p = {"main": 1, "pitch0": v[1], "pitch1": v[1], "until_alt_m": 20000}
+        elif name == "nose20":
+            p = {"main": 1, "pitch0": v[2], "pitch1": v[2], "until_ap_km": 100}
+        elif name == "cut":
+            p = {"main": 1, "pitch0": v[2], "pitch1": v[2], "until_ap_km": min(v[3], 990)}
+        elif name == "coast":
+            p = {"until_apt_s": max(v[4], 1)}
+        elif name == "burn":
+            p = {"main": 1, "mode": MODES.index("prograde"), "until_pe_km": 201,
+                 "until_ap_km": 990 if obs["ap_km"] < 985 else 0}
         else:
-            seconds = 10 if alt > 80000 and 0 < apt < 150 else 60 if alt > 80000 else 20
-        p = {"name": f"pilot-{engine}", "why": why, "heading": 90, "max_s": seconds,
-             "main": int(engine in ("main", "prograde")), "hover": int(engine == "hover"),
-             "mode": MODES.index("prograde") if engine == "prograde" else 0,
-             "pitch0": obs["pitch"] if engine == "main" else 0, "pitch1": pitch if engine == "main" else 0, "ramp_s": 5}
-        if thrust:
-            p["until_ap_km"] = next((m for m in AP_MARKS if m > obs["ap_km"] + 1), 990)
-            p["until_pe_km"] = next((m for m in PE_MARKS if m > obs["pe_km"] + 1), 0)
-            if engine == "hover" and alt < 200:
-                p["until_alt_m"] = 200
-        elif alt > 80000:
-            p["until_apt_s"] = next((m for m in APT_MARKS if m < apt - 5), 0)
-        floor = -max(5.5, alt / 55)          # falling faster than this leaves under a minute: look at once
-        if not obs["landed"] and alt < 60000 and obs["vspeed"] > floor:
-            p["min_vspeed"] = floor
-            if alt < 2000:
-                p["max_s"] = min(seconds, 5)
-        return clean_policy(p)
+            p = {}                              # cutoff: everything off
+        return clean_policy({"name": f"pilot-{name}", "why": " > ".join(self.labels(self.path))[:300],
+                             "heading": 90, "ramp_s": 1, "max_s": 5 if name == "cutoff" else 3600, **p})
+
+    def begin(self, name, obs):
+        expect, limit = {"hover": ("altitude_reached", 300), "nose": ("altitude_reached", 900),
+                         "nose20": ("apoapsis_reached", 1500), "cut": ("apoapsis_reached", 1500),
+                         "coast": ("apoapsis_time_reached", 3600), "burn": ("periapsis_reached", 900),
+                         "cutoff": (None, 60)}[name]
+        self.stage = {"name": name, "expect": expect, "limit": limit, "t0": obs["t"],
+                      "policy": self.command(name, obs)}
+        return self.stage["policy"]
+
+    def hold(self, obs, why, seconds=1):
+        return clean_policy({"name": "hold", "why": why, "max_s": seconds, "pitch0": obs["pitch"],
+                             "pitch1": obs["pitch"]}), "harness"
+
+    def request(self, obs, kind, save=()):
+        """Read by the plugin together with the command that answers this observation."""
+        (self.io / "restore.txt").write_text(" ".join([str(obs["seq"]), str(kind), *(repr(float(x)) for x in save)]))
+
+    def restore(self, obs, key, why):
+        self.stage, self.target = None, key
+        self.stats["restores"] += 1
+        self.request(obs, 1, self.tree[key]["save"])
+        self.log({"restore": self.labels(parts(key)), "why": why, "t": obs["t"]})
+        return self.hold(obs, why)
+
+    def rewind(self, obs, why):
+        self.stage, self.path = None, []
+        self.stats["rewinds"] += 1
+        self.request(obs, 0)
+        self.log({"rewind": why, "t": obs["t"]})
+        return self.hold(obs, why)
+
+    def go(self, obs):
+        """Continue from the deepest save point that has a choice left."""
+        key = self.deepest()
+        self.stage, self.path, self.forced = None, [], []
+        if key is None:
+            self.halted = self.stats["search_exhausted"] = True
+            return self.hold(obs, "every choice has failed", 60)
+        if key and self.can_restore and self.tree[key]["save"]:
+            return self.restore(obs, key, "next choice from a save point")
+        self.forced = parts(key)                    # flown again from the pad
+        if obs["landed"] and self.continuous:
+            return self.moment(obs)
+        return self.rewind(obs, "back to the pad")
+
+    def arrived(self, obs):
+        key, self.target, self.continuous = self.target, None, False
+        off = differs(self.tree[key]["seen"], obs)
+        self.log({"restored": self.labels(parts(key)), "not_restored": off})
+        self.put("harness", "restore_check", {"k": key, "off": off})
+        if off:                                     # the same commands are then flown from the pad
+            self.can_restore, self.stats["restore_failed"] = False, off
+            self.forced = parts(key)
+            return self.rewind(obs, "the restore did not give back the saved state")
+        self.stats["restore_checks_passed"] = self.stats.get("restore_checks_passed", 0) + 1
+        self.path, self.forced = parts(key), []
+        return self.moment(obs)
+
+    def moment(self, obs):
+        depth, key = len(self.path), "/".join(self.path)
+        node = self.tree.get(key)
+        if node is None:
+            node = self.tree[key] = self.blank(key, obs.get("save") if depth else None, seen(obs))
+            self.put("historian", "savepoint", {"k": key, "save": node["save"], "seen": node["seen"]})
+        if (depth == 1 and not self.checked and self.can_restore and node["save"] and not (self.forced or self.confirming)
+                and "orbit" not in node["o"].values()):
+            self.checked = True
+            return self.restore(obs, key, "check that a restore gives back the same state")
+        if depth < len(self.forced):
+            value, source = self.forced[depth], "replay"
+        elif all(s == "dead" for s in node["o"].values()):
+            return self.go(obs)
+        else:
+            value, source = self.choose(obs, depth, node)
+        if node["o"].get(value) == "untried":
+            node["o"][value] = "open"
+            self.keep(key)
+        self.path.append(value)
+        return self.begin(STAGES[depth], obs), source
+
+    def fly(self, obs):
+        """A heartbeat within a stage keeps the command; its end asks the next question."""
+        name, event = self.stage["name"], obs["event"]
+        if name in STAGES[:4] and event == self.stage["expect"]:
+            self.stage = None
+            return self.moment(obs)
+        if name == "coast" and event == self.stage["expect"]:
+            return self.begin("burn", obs), "system0"
+        if name == "burn" and (event == self.stage["expect"] or obs["pe_km"] >= 200):
+            return self.begin("cutoff", obs), "rule"
+        if name == "cutoff":
+            reason = f"no orbit after cut-off: low side {obs['pe_km']:.0f} km, peak {obs['ap_km']:.0f} km"
+        elif name == "burn" and event == "apoapsis_reached":
+            reason = "peak reached 990 km during the burn"
+        elif name in ("coast", "burn") and obs["vspeed"] < 0 and obs["alt_m"] < 100000 and obs["pe_km"] < 100:
+            reason = "fell back"
+        elif event == "not_moving":
+            reason = "stopped on the ground"
+        elif obs["t"] - self.stage["t0"] > self.stage["limit"]:
+            reason = f"{name} did not finish in time"
+        else:
+            return self.stage["policy"], "system0"
+        self.fail(reason)
+        return self.go(obs)
 
     def decide(self, obs, attempt, restarted):
         if restarted:
-            self.pitch, self.last = 0.0, "none"
-            self.since_plan += 1
-            if obs["restart"] not in self.reasons or self.since_plan >= 3:      # something new, or stuck
-                self.reasons.add(obs["restart"])
-                self.since_plan = 0
-                self.plan_for(obs, f'The flight restarted: {obs["restart"]}.')
-        elif self.plan_text is None:
-            self.plan_for(obs, "Before take-off.")
-        self.asked += 1
-        over = self.guard(obs)
-        if over:
-            engine, pitch, reason = over
-            self.stats["guard_overrides"] += 1
-            self.log({"guard": reason, "t": obs["t"], "engine": engine})
-            self.record("harness", "guard", None, obs, {"engine": engine, "pitch": pitch, "reason": reason})
-            source, why = "guard", "crash prevention: " + reason
-        else:
-            engine, move = self.choose(obs, self.asked >= 10)
-            if engine == "ask":
-                self.asked = 0
-                self.stats["escalations"] += 1
-                self.plan_for(obs, "The pilot asks for advice.")
-                engine, move = self.choose(obs, False)
-            pitch = max(-30.0, min(90.0, self.pitch + PITCH[move])) if engine == "main" else self.pitch
-            self.stats["pilot_choices"] += 1
-            source, why = "system1", "Laya's choice"
-        self.pitch = pitch
-        self.last = f"{engine} nose {pitch:.0f}"
-        return self.command(engine, pitch, obs, why), source
+            if obs["restart"] == "restored" and self.target is not None:
+                return self.arrived(obs)
+            self.continuous, self.target, self.stage = True, None, None          # back on the pad
+            if obs["restart"] == "rewind":
+                self.path = []
+                return self.moment(obs)
+            self.stats["crashes"] += 1
+            self.fail("crash: " + obs["restart"])
+            return self.go(obs)
+        if self.target is not None:                                             # the restore did not happen
+            self.can_restore, self.forced, self.target = False, parts(self.target), None
+            return self.rewind(obs, "the plugin did not restore")
+        if self.confirm:
+            self.confirm, self.confirming, self.forced = False, True, list(self.winning)
+            return self.rewind(obs, "flying the orbit choices again from the pad")
+        if self.halted:
+            return self.hold(obs, "every choice has failed", 60)
+        if not self.started_tree:
+            self.started_tree = True
+            if "orbit" not in self.tree.get("", {}).get("o", {}).values():      # else follow it from the pad
+                return self.go(obs)
+        if self.stage is None:
+            return self.moment(obs)
+        return self.fly(obs)
+
+    def reached(self, obs):
+        """Orbit ends the run only when it was one flight from the pad."""
+        if not self.confirming:
+            self.put("historian", "branch", {"run": self.a.run, "path": self.path, "end": "orbit"})
+            for depth, value in enumerate(self.path):
+                key = "/".join(self.path[:depth])
+                self.tree[key]["o"][value] = "orbit"
+                self.keep(key)
+                self.count(depth, value, True, "orbit")
+        self.log({"orbit": self.labels(self.path), "from_pad": self.continuous})
+        if self.continuous:
+            return True
+        self.stats["orbit_after_restores"] = True
+        self.winning, self.confirm = list(self.path), True
+        return False
 
     # ---- the loop's other hooks -------------------------------------------------
     def warning(self, obs):
-        return None                      # Laya sees the instruments at every check
+        return None
 
     def checkin(self, obs):
-        return False                     # every check is a decision
+        return False
+
+    def record_evidence(self, obs, restarted):
+        if not (restarted and obs["restart"] in ("restored", "rewind")):        # a requested reset is no evidence
+            super().record_evidence(obs, restarted)
 
     def close_flight(self, obs, attempt):
-        """After a restart: the flight that just ended becomes past experience at once."""
         self.ingest()
-        self.learn((self.a.run, obs["attempt"]))
         self.save_air(1)
         self.keep_receipts()
-        self.debrief()
 
     def run(self):
         super().run()
-        self.learn()
-        self.stats["osg_notes_total"] = self.osg.ask({"op": "notes", "limit": 1})["total"]
+        self.stats["save_points"] = len(self.tree)
         (self.out / "summary.json").write_text(json.dumps(self.stats, indent=1))
 
 

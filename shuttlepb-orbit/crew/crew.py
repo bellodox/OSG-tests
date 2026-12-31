@@ -1487,6 +1487,10 @@ class Crew:
             except PermissionError:
                 time.sleep(0.02)
 
+    def reached(self, obs):
+        """Whether this orbit ends the run."""
+        return True
+
     def run(self):
         obs_path, seen, deadline = self.io / "obs.json", 0, time.time() + self.a.minutes * 60
         attempt = 1
@@ -1523,7 +1527,8 @@ class Crew:
                 self.close_flight(obs, attempt)
                 self.stats["restarts"] += obs["attempt"] - attempt
                 attempt = obs["attempt"]
-            if obs["pe_km"] >= 200 and obs["ap_km"] < 1000 and obs["main"] == 0 and obs["hover"] == 0:
+            if (obs["pe_km"] >= 200 and obs["ap_km"] < 1000 and obs["main"] == 0 and obs["hover"] == 0
+                    and self.reached(obs)):
                 self.stats["orbit"] = True
                 self.end_flight("ORBIT", obs)
                 self.note("harness", "lesson", f'ORBIT reached: pe {obs["pe_km"]} km, ap {obs["ap_km"]} km, '
