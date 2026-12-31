@@ -14,7 +14,9 @@ import numpy as np
 import predict as P
 
 ORDER = 14
-SLEW = 15.0                                     # degrees per second the nose turns
+SLEW = 15.0                                     # degrees per second the nose turns (hold mode)
+TURN, NEAR = 5.0, 20.0                          # prograde/retrograde autopilot: deg/s, slowing within NEAR degrees
+GATE = 30.0                                     # above 90 km the crew lights the engine only within GATE degrees
 
 
 def pair(x):
@@ -91,7 +93,51 @@ def air_push(h, vr, vt, spin, thrust, angle, sign, nose, mass, burn, step, facto
     return [float(c) for c in fit[:, 0]], [float(c) for c in fit[:, 1]]
 
 
-def fly(call, start, spec, seconds, factors=None, ceiling=1e6):
+def axes(pitch, off_track):
+    """Unit vector along the track, up and across it."""
+    p, a = math.radians(pitch), math.radians(off_track)
+    return np.array([math.cos(p) * math.cos(a), math.sin(p), math.cos(p) * math.sin(a)])
+
+
+def aim(vr, vt, sign):
+    """Where the prograde (1) or retrograde (-1) autopilot points the nose."""
+    path = math.atan2(vr, vt)
+    return sign * np.array([math.cos(path), math.sin(path), 0.0])
+
+
+def off_path(state, sign):
+    """Degrees between the nose and where the autopilot would point it; 0 if the nose direction is not known."""
+    if "heading" not in state:
+        return 0.0
+    ground, spin = P.level(state)
+    want = aim(state["vspeed"], ground + spin * (P.RE + state["alt_m"]) / P.RE, sign)
+    have = axes(state["pitch"], state["heading"] - P.track(state))
+    return math.degrees(math.acos(max(-1.0, min(1.0, float(have @ want)))))
+
+
+def insertion(call, state):
+    """The peak in km if the ship keeps burning along its path from here until it has orbital speed: how steep
+    the climb really is. Solved with OSG Compute, without air. None where that says nothing."""
+    h, vr, fuel = state["alt_m"], state["vspeed"], state["fuel_kg"]
+    if h < 20000 or vr <= 0 or fuel <= 0 or state.get("landed"):
+        return None
+    need = math.sqrt(P.GM / (P.RE + h)) - P.level_speed(state)
+    if need <= 0:
+        return state["ap_km"]
+    f = {k: v for k, v in state.items() if k != "heading"}            # the nose is taken to be along the path
+    for _ in range(3):                  # part of the thrust goes into the climb: burn again for what is missing
+        need = math.sqrt(P.GM / (P.RE + f["alt_m"])) - P.level_speed(f)
+        if need <= 20 or f["fuel_kg"] <= 0:
+            break
+        mass = P.EMPTY + f["fuel_kg"]
+        seconds = mass * (1 - math.exp(-need / P.VEX)) * P.VEX / P.MAIN
+        f = fly(call, f, (1, 0, 0, "prograde", 90), min(600.0, seconds), air=False)
+        if f is None:
+            return None
+    return f["ap_km"]
+
+
+def fly(call, start, spec, seconds, factors=None, ceiling=1e6, air=True):
     """State after flying one action for a while. spec: (main, hover, nose, mode, heading from the track's side).
     Returns None for what this method does not cover (on the wheels, hold_altitude and out-of-plane modes)."""
     main, hover, want, mode, heading = spec
@@ -103,23 +149,39 @@ def fly(call, start, spec, seconds, factors=None, ceiling=1e6):
     along = mode in ("prograde", "retrograde")
     sign = -1 if mode == "retrograde" else 1
     side = 1.0 if along else math.sin(math.radians(heading))
-    if along:
-        path = math.degrees(math.atan2(vr, vt)) + (180 if sign < 0 else 0)
+    off = first = off_path(start, sign) if along else 0.0       # the autopilot's turn onto the path
+    if first > 3:
+        have = axes(pitch, start["heading"] - P.track(start)) + (0.0, 0.0, 1e-3)    # never exactly opposite
     elif mode == "level":
         want = 0.0
     while t < seconds - 1e-9:
         turning = not along and abs(want - pitch) > 1
-        step = min(seconds - t, 5.0 if h < 90000 else (20.0 if main or hover else 60.0))
+        step = min(seconds - t, 5.0 if h < 90000 and air else (20.0 if main or hover else 60.0))
         if turning:
             step = min(step, max(0.5, min(2.0, abs(want - pitch) / SLEW)))
+        swing = None
+        if along and off > 3:
+            step = min(step, 2.0)
+            left = max(0.0, off - min(TURN, off * TURN / NEAR) * step)
+            mid, off = (off + left) / 2, left
+            target = aim(vr, vt, sign)
+            angle0 = math.radians(min(first, 175.0))
+            done = 1 - mid / first
+            swing = (math.sin((1 - done) * angle0) * have + math.sin(done * angle0) * target) / math.sin(angle0)
+            swing /= np.linalg.norm(swing)
         nose = pitch
-        if turning:
+        if swing is not None:
+            nose = pitch = math.degrees(math.asin(max(-1.0, min(1.0, float(swing[1])))))
+        elif along:
+            nose = pitch = math.degrees(math.atan2(vr, vt)) * sign
+        elif turning:
             turn = max(-SLEW * step, min(SLEW * step, want - pitch))
             nose, pitch = pitch + turn / 2, pitch + turn
-        elif not along:
+        else:
             nose = pitch = want
-        main_n, hover_n = P.MAIN * main, 0.0 if along else P.HOVER * hover
-        burn = (P.MAIN * main + P.HOVER * hover) / P.VEX
+        lit = 0.0 if along and h > 90000 and swing is not None and mid > GATE else main
+        main_n, hover_n = P.MAIN * lit, 0.0 if along else P.HOVER * hover
+        burn = (P.MAIN * lit + (0.0 if along else P.HOVER * hover)) / P.VEX
         if burn and fuel < burn * step:
             step = max(0.05, fuel / burn)
             event = "fuel_empty"
@@ -127,7 +189,10 @@ def fly(call, start, spec, seconds, factors=None, ceiling=1e6):
         th = math.radians(nose)
         ax, ay = main_n * math.cos(th) * side - hover_n * math.sin(th), main_n * math.sin(th) + hover_n * math.cos(th)
         thrust, angle = (main_n, None) if along else (math.hypot(ax, ay), math.atan2(ay, ax))
-        if h < 90000:
+        if swing is not None:
+            ax, ay = main_n * float(swing[0]), main_n * float(swing[1])
+            thrust, angle = math.hypot(ax, ay), math.atan2(ay, ax)
+        if h < 90000 and air:
             push = air_push(h, vr, vt, spin, thrust, angle, sign, nose, mass, burn, step, factors or {})
         r, w = series(P.RE + h, vr, vt, thrust, angle, sign, mass, burn, push)
         h = solve(call, [r[0] - P.RE, *r[1:]], step)

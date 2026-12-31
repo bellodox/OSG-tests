@@ -92,6 +92,24 @@ def time_to_apoapsis(h, vu, ve, spin=SPIN):
     return ((math.pi - (E - e * math.sin(E))) % (2 * math.pi)) * math.sqrt(a ** 3 / GM)
 
 
+def insertion_peak(o):
+    """The same as foresee.insertion, worked out on the spot: the peak in km if the ship keeps burning along its
+    path from here until it has orbital speed."""
+    h, vr, fuel = o["alt_m"], o["vspeed"], o.get("fuel_kg", 600.0)
+    if h < 20000 or vr <= 0 or fuel <= 0 or o.get("landed"):
+        return None
+    vt = level_speed(o)
+    for _ in range(120):
+        r = RE + h
+        if vt * vt >= GM / r or fuel <= 0:
+            break
+        a, v = MAIN / (EMPTY + fuel), math.hypot(vr, vt)
+        up = a * vr / v + vt * vt / r - GM / (r * r)
+        along = a * vt / v - vr * vt / r
+        h, vr, vt, fuel = h + vr * 5 + up * 12.5, vr + up * 5, vt + along * 5, fuel - MAIN / VEX * 5
+    return orbit(h, vr, vt, 0.0)[1]
+
+
 def forces(h, vu, ve, pitch):
     """Model drag and lift in newtons, and dynamic pressure."""
     v = math.hypot(vu, ve)

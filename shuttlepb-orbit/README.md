@@ -36,15 +36,24 @@ higher reset height and time acceleration for long coasts (engines off, above 10
 - **Controls:** hover, main engine at full, 50% and 20%, nose -8 to 80 degrees, heading 80 to 100, prograde,
   retrograde and hold-altitude autopilots, coast. Coast and prograde burn are always offered near the peak.
   Not used: the small translation thrusters.
+- **Turn first, then burn** (above 90 km): the level autopilot leaves the yaw spinning (3 degrees per second in
+  run 53020371831), so a coasting ship is pointed prograde, or retrograde before braking. A prograde or retrograde
+  burn lights the engine only once the nose is within 30 degrees of the path.
 - **Take-off** is on the hover engine. Rolling on the wheels runs about 20 times slower than the clock on the
   runner, so a live flight could not do it.
 - **Score of a state:** the speed still missing for the orbit, worked out from OSG Compute's finishing-burn
   calculation. Each action gets half the score it led to and half the best score that followed.
+- **Steep climb:** the score also costs the peak the climb is heading for, if the ship keeps burning along its path
+  until it has orbital speed (from 594 km, 1 m/s per km, at most 2000). For the options on Laya's table OSG Compute
+  solves this. In run 53020371831 it read 1710 km at 64 km height in a flight that ended too high, when the peak of
+  that moment was only 120 km. Flight records made before this score are scored again when they are loaded.
 - **Burn and coast points:** when the peak is over 195 km and the finishing burn is under 500 m/s, the calculated
   action is flown: coast to the peak, then burn prograde.
 - **Forecast** (`crew/foresee.py`): the motion is written as a power series in time and OSG Compute solves it exactly.
   Each option on Laya's table is forecast this way before she chooses. `crew/predict.py` only sorts out which options
-  get there, and covers hold-altitude. Against the recordings of run 53008570739 (median height error): 0.25 m after
+  get there, and covers hold-altitude. The autopilot's turn onto the path (5 degrees per second) is part of it: on
+  the badly aligned burns of run 53020371831 the median speed error fell from 89 to 4 m/s after 5 s and from 215
+  to 40 m/s after 15 s (13 and 4 samples). Against the recordings of run 53008570739 (median height error): 0.25 m after
   60 s of coasting, 0.6 m after 30 s with the engine on in space, 0.3 m after 15 s in the air. Largest errors are
   hundreds of metres, where the nose turned or the engine changed between two recorded samples.
 - **Checked against flight:** every action flown for 3 to 160 s is compared with its forecast. The difference is kept in
