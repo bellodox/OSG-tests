@@ -26,36 +26,55 @@ const CONTEXT = 'shuttlepb/knowledge';
 const notes = [];
 for (let after, head; ;) {
   const page = await peers.list({ contextId: CONTEXT, limit: 1000, after, head });
-  for (const item of page.items) { try { notes.push(JSON.parse(item.text)); } catch { /* not ours */ } }
+  for (const item of page.items) {
+    try { notes.push({ ...JSON.parse(item.text), elementId: item.elementId, version: item.version }); } catch { /* not ours */ }
+  }
   if (!page.truncated) break;
   after = page.nextAfter; head = page.head;
 }
 notes.sort((a, b) => a.at - b.at);
 const sequences = new Map();
+const decode = (r) => JSON.parse(new TextDecoder().decode(r.payload));
 
 async function handle(m) {
   if (m.op === 'note') {
-    const note = { at: Date.now(), run: m.run, actor: m.actor, kind: m.kind, text: String(m.text).slice(0, 1500) };
+    const note = { at: Date.now(), run: m.run, actor: m.actor, kind: m.kind, text: String(m.text).slice(0, 3000) };
     const id = `${m.run}-${note.at}-${notes.length}`;
+    // requires binds this record to the exact versions it depends on; OSG refuses a stale one.
     await peers.submit(m.actor, { sessionId: m.run, requestId: id, contextId: CONTEXT, activityId: id,
-      action: 'start', text: JSON.stringify(note), expectedVersion: null });
-    notes.push(note);
+      action: 'start', text: JSON.stringify(note), expectedVersion: null, requires: m.requires || [] });
+    const [item] = (await peers.list({ contextId: CONTEXT, actor: m.actor, activityId: id })).items;
+    const stored = { ...note, elementId: item.elementId, version: item.version };
+    notes.push(stored);
     if (m.kind === 'lesson') await remember(store, 'ShuttlePB ground to 200 km orbit', note.text, m.outcome || 'open', ['ShuttlePB']);
-    return { count: notes.length };
+    return { elementId: stored.elementId, version: stored.version };
   }
   if (m.op === 'notes') {
     const pick = m.kind ? notes.filter((n) => n.kind === m.kind) : notes;
-    return { total: notes.length, items: pick.slice(-m.limit).map(({ actor, kind, text }) => ({ actor, kind, text })) };
+    return { total: notes.length, items: pick.slice(-m.limit).map(({ actor, kind, text, elementId, version }) => ({ actor, kind, text, elementId, version })) };
   }
   if (m.op === 'telemetry') {
     const key = `${m.run}/${m.attempt}`;
     let sequence = sequences.get(key) || 0;
     const records = m.samples.map((s) => ({ sequence: ++sequence, step: sequence, timeMicros: Math.round(s.t * 1e6),
-      entityId: 'PB-01', frameId: 'earth-local-horizon', operation: 'state', marked: Boolean(s.restart),
+      entityId: 'PB-01', frameId: 'earth-local-horizon', operation: 'state', marked: Boolean(s.event),
       payload: new TextEncoder().encode(JSON.stringify(s)) }));
     const out = await world.append(m.run, m.attempt, records);
     sequences.set(key, sequence);
     return { head: out.head, samples: sequence };
+  }
+  if (m.op === 'recent') {
+    const last = sequences.get(`${m.run}/${m.attempt}`) || 0;
+    if (!last) return { samples: [] };
+    const page = await world.range({ runId: m.run, epoch: m.attempt, fromSequence: Math.max(1, last - m.n + 1), limit: m.n });
+    return { samples: page.records.map(decode) };
+  }
+  if (m.op === 'events') {
+    const out = [];
+    for (const { runId, epoch } of world.streams().streams.slice(-6)) {
+      out.push(...(await world.marked({ runId, epoch })).records.map(decode));
+    }
+    return { events: out.slice(-m.n) };
   }
   if (m.op === 'streams') return { streams: world.streams().streams.map(({ runId, epoch, samples }) => ({ runId, epoch, samples })) };
   throw new Error(`unknown op ${m.op}`);

@@ -1,11 +1,11 @@
 # Start the model server, the simulator and the crew. Stops when orbit is reached or time is up.
 param([string]$Sim, [string]$Llama, [string]$Model, [string]$Multi, [string]$Compute,
-      [string]$Data, [string]$Out, [string]$Run, [double]$Minutes = 20, [int]$Thinking = 0)
+      [string]$Data, [string]$Out, [string]$Run, [double]$Minutes = 30, [int]$Thinking = 1)
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force $Out, $Data, "$Out/io" | Out-Null
 $Out = (Resolve-Path $Out).Path; $Sim = (Resolve-Path $Sim).Path
 Copy-Item "$PSScriptRoot/orbit.scn" "$Sim/Scenarios/"
-$env:ORBIT_IO = "$Out/io"
+$env:ORBIT_IO = "$Out/io"; $env:ORBIT_CMD_TIMEOUT = "1800"
 $server = Start-Process (Get-ChildItem $Llama -Recurse -Filter llama-server.exe | Select-Object -First 1).FullName `
   -ArgumentList "-m `"$Model`" --port 8080 -c 24576 -np 3 --jinja" -PassThru `
   -RedirectStandardOutput "$Out/llama.out.txt" -RedirectStandardError "$Out/llama.err.txt"

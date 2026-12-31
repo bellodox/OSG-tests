@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// OrbitCrew: lets an external crew fly one ShuttlePB. No artificial forces, no trajectory
-// solver: the plugin only holds the commander's attitude, throttle and cut-off with the
-// ship's own thrusters, publishes telemetry, and restarts the flight on unrecoverable states.
+// OrbitCrew, System 0: executes one bounded policy at a time on a ShuttlePB, every physics step,
+// with the ship's own thrusters. No artificial forces, no trajectory solver. A policy runs until
+// an end condition, a limit or its heartbeat; that event is published and the crew is asked again.
 // The simulation is held while the crew decides, so their thinking time costs no flight time.
 #define STRICT
 #include <windows.h>
@@ -16,7 +16,11 @@ namespace {
 constexpr double D2R = 3.14159265358979323846 / 180.0;
 double clampd(double x, double lo, double hi) { return x < lo ? lo : (x > hi ? hi : x); }
 
-struct Command { double pitch = 90, heading = 90, main = 0, hover = 0, hold = 10, cutAp = 250, cutPe = 205; };
+// Pitch ramps from pitch0 to pitch1 over ramp_s. until_* and max_dynp are off when 0.
+struct Command {
+  double pitch0 = 0, pitch1 = 0, ramp = 1, heading = 90, main = 0, hover = 0, maxS = 10,
+         untilAlt = 0, untilAp = 0, untilPe = 0, maxDynp = 0, minVs = -1e9;
+};
 
 class OrbitCrew : public oapi::Module {
 public:
@@ -42,8 +46,9 @@ public:
       flightStart = simt;
     }
     if (pending) restart(simt, pending);   // DefSetStateEx is only safe before the state update
-    if (simt >= nextDecision) decide(simt);
-    control();
+    if (!event) event = ended(simt);
+    if (event) decide(simt);
+    control(simt);
   }
 
   void clbkPostStep(double simt, double simdt, double) override {
@@ -57,10 +62,12 @@ private:
   VESSELSTATUS2 pad{};
   Command cmd;
   std::string io, lastReason;
-  double timeout = 900, nextDecision = 0, nextSample = 0, flightStart = 0, tiltedFor = 0, lastSpeed = 0;
+  double timeout = 900, policyStart = 0, nextSample = 0, flightStart = 0, tiltedFor = 0, lastSpeed = 0;
   int attempt = 1;
   long seq = 0;
   const char* pending = nullptr;
+  const char* event = "start";
+  std::string why_;
   bool airborne = false, wasAirborne = false;
 
   void log(const std::string& s) { oapiWriteLog(const_cast<char*>(("OrbitCrew " + s).c_str())); }
@@ -95,19 +102,23 @@ private:
       "{\"seq\":%ld,\"attempt\":%d,\"t\":%.2f,\"flight_t\":%.2f,\"alt_m\":%.1f,\"vspeed\":%.2f,"
       "\"hspeed\":%.2f,\"airspeed\":%.2f,\"pitch\":%.2f,\"bank\":%.2f,\"heading\":%.2f,\"tilt\":%.2f,"
       "\"rate\":%.3f,\"fuel_kg\":%.2f,\"mass_kg\":%.2f,\"pe_km\":%.2f,\"ap_km\":%.2f,"
-      "\"dynp_pa\":%.1f,\"landed\":%d,\"main\":%.2f,\"hover\":%.2f,\"restart\":\"%s\"}",
+      "\"dynp_pa\":%.1f,\"landed\":%d,\"main\":%.2f,\"hover\":%.2f,\"restart\":\"%s\"",
       seq, attempt, simt, simt - flightStart, v->GetAltitude(), vel.y, std::hypot(vel.x, vel.z),
       v->GetAirspeed(), v->GetPitch() / D2R, v->GetBank() / D2R, hdg / D2R, tiltDeg(), length(w),
       v->GetFuelMass(), v->GetMass(), pe, ap, v->GetDynPressure(), v->GroundContact() ? 1 : 0,
-      v->GetThrusterGroupLevel(THGROUP_MAIN), v->GetThrusterGroupLevel(THGROUP_HOVER), lastReason.c_str());
-    return b;
+      v->GetThrusterGroupLevel(THGROUP_MAIN), v->GetThrusterGroupLevel(THGROUP_HOVER), why_.c_str());
+    return std::string(b) + "}";
   }
 
   // Publish the observation and wait for the matching command file.
   void decide(double simt) {
     ++seq;
+    why_ = lastReason;
     const std::string obs = io + "/obs.json", tmp = io + "/obs.tmp", in = io + "/cmd.txt";
-    const std::string s = state(simt);
+    const std::string base = state(simt);
+    std::string s = base;
+    s.insert(s.size() - 1, std::string(",\"event\":\"") + event + "\"");
+    append(io + "/samples.jsonl", s);
     if (FILE* f = fopen(tmp.c_str(), "w")) { fputs(s.c_str(), f); fclose(f); }
     for (int i = 0; i < 50 && !MoveFileExA(tmp.c_str(), obs.c_str(), MOVEFILE_REPLACE_EXISTING); ++i)
       Sleep(20);   // the reader may hold the old file for a moment
@@ -118,14 +129,17 @@ private:
       if (FILE* f = fopen(in.c_str(), "r")) {
         long n = 0;
         Command c;
-        const int k = fscanf(f, "%ld %lf %lf %lf %lf %lf %lf %lf", &n, &c.pitch, &c.heading, &c.main,
-                             &c.hover, &c.hold, &c.cutAp, &c.cutPe);
+        const int k = fscanf(f, "%ld %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf", &n, &c.pitch0,
+                             &c.pitch1, &c.ramp, &c.heading, &c.main, &c.hover, &c.maxS, &c.untilAlt,
+                             &c.untilAp, &c.untilPe, &c.maxDynp, &c.minVs);
         fclose(f);
-        if (k == 8 && n == seq) {
-          c.pitch = clampd(c.pitch, -90, 90);
+        if (k == 13 && n == seq) {      // a reply to an older observation is stale
+          c.pitch0 = clampd(c.pitch0, -90, 90);
+          c.pitch1 = clampd(c.pitch1, -90, 90);
+          c.ramp = clampd(c.ramp, 1, 600);
           c.main = clampd(c.main, 0, 1);
           c.hover = clampd(c.hover, 0, 1);
-          c.hold = clampd(c.hold, 1, 120);
+          c.maxS = clampd(c.maxS, 1, 600);
           cmd = c;
           got = true;
           break;
@@ -134,14 +148,39 @@ private:
       Sleep(100);
     }
     if (!got) log("command timeout, keeping previous command");
-    nextDecision = simt + cmd.hold;
+    policyStart = simt;
+    char a[400];
+    snprintf(a, sizeof a, ",\"applied\":{\"pitch0\":%.2f,\"pitch1\":%.2f,\"ramp_s\":%.1f,\"heading\":%.1f,"
+             "\"main\":%.2f,\"hover\":%.2f,\"max_s\":%.1f,\"fresh\":%d}",
+             cmd.pitch0, cmd.pitch1, cmd.ramp, cmd.heading, cmd.main, cmd.hover, cmd.maxS, got ? 1 : 0);
+    s = base;                      // second record: the exact action applied, unmarked
+    s.insert(s.size() - 1, a);
+    append(io + "/samples.jsonl", s);
+    event = nullptr;
+    lastReason.clear();
   }
 
-  void control() {
+  // Which end condition or limit of the running policy has fired, if any.
+  const char* ended(double simt) {
+    const double t = simt - policyStart;
+    if (t < 1.0) return nullptr;
+    double pe, ap;
+    orbit(pe, ap);
+    VECTOR3 vel = _V(0, 0, 0);
+    v->GetGroundspeedVector(FRAME_HORIZON, vel);
+    if (cmd.maxDynp > 0 && v->GetDynPressure() > cmd.maxDynp) return "dynp_limit";
+    if (!v->GroundContact() && vel.y < cmd.minVs) return "vspeed_limit";
+    if (cmd.untilPe > 0 && pe >= cmd.untilPe) return "periapsis_reached";
+    if (cmd.untilAp > 0 && ap >= cmd.untilAp) return "apoapsis_reached";
+    if (cmd.untilAlt > 0 && v->GetAltitude() >= cmd.untilAlt) return "altitude_reached";
+    return t >= cmd.maxS ? "heartbeat" : nullptr;
+  }
+
+  void control(double simt) {
     double pe, ap;
     orbit(pe, ap);
     double main = cmd.main, hover = cmd.hover;
-    if (pe >= cmd.cutPe || (ap >= cmd.cutAp && pe < 0)) { main = 0; hover = 0; }
+    if (pe >= 205.0 || ap >= 990.0) { main = 0; hover = 0; }   // mission limits
     v->SetThrusterGroupLevel(THGROUP_MAIN, main);
     v->SetThrusterGroupLevel(THGROUP_HOVER, hover);
 
@@ -150,7 +189,8 @@ private:
     for (auto g : rot) v->SetThrusterGroupLevel(g, 0);
     if (v->GroundContact()) return;
 
-    const double th = cmd.pitch * D2R, ps = cmd.heading * D2R;
+    const double k = clampd((simt - policyStart) / cmd.ramp, 0, 1);
+    const double th = (cmd.pitch0 + (cmd.pitch1 - cmd.pitch0) * k) * D2R, ps = cmd.heading * D2R;
     VECTOR3 f, u, w;
     v->HorizonInvRot(_V(cos(th) * sin(ps), sin(th), cos(th) * cos(ps)), f);
     v->HorizonInvRot(_V(-sin(th) * sin(ps), cos(th), -sin(th) * cos(ps)), u);
@@ -201,7 +241,9 @@ private:
     flightStart = simt;
     tiltedFor = lastSpeed = 0;
     airborne = wasAirborne = false;
-    nextDecision = simt + 1.0;   // decide after the reset has been applied
+    policyStart = simt;      // the reset applies first; the event is raised one second later
+    event = nullptr;
+    cmd.maxS = 1;
   }
 };
 OrbitCrew* instance;

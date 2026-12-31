@@ -5,8 +5,11 @@ import json, sys, time
 from pathlib import Path
 
 io = Path(sys.argv[1])
-# pitch, heading, main, hover, hold_s
-PLAN = [(0, 90, 0, 1, 10), (0, 90, 0, 1, 10), (45, 90, 1, 0, 10), (45, 90, 1, 0, 10)] + [(45, 90, 0, 0, 20)] * 30
+# pitch0 pitch1 ramp_s heading main hover max_s until_alt until_ap until_pe max_dynp min_vs
+LIFT = "0 0 1 90 0 1 60 300 0 0 0 -100000"
+CLIMB = "45 45 1 90 1 0 10 0 0 0 0 -100000"
+COAST = "45 45 1 90 0 0 20 0 0 0 0 -100000"
+PLAN = [LIFT, CLIMB, CLIMB] + [COAST] * 30
 seen, i, log, end = 0, 0, [], time.time() + 600
 while time.time() < end:
     try:
@@ -24,13 +27,14 @@ while time.time() < end:
         break
     p = PLAN[min(i, len(PLAN) - 1)]
     i += 1
-    (io / "cmd.txt").write_text(f"{seen} {p[0]} {p[1]} {p[2]} {p[3]} {p[4]} 250 205")
+    (io / "cmd.txt").write_text(f"{seen} {p}")
 
 assert log, "the plugin published nothing"
 first, last = log[0], log[-1]
 checks = {
     "starts landed with full fuel": first["landed"] == 1 and abs(first["fuel_kg"] - 750) < 1,
     "climbs": max(o["alt_m"] for o in log) > first["alt_m"] + 100,
+    "ends a policy on its condition": any(o["event"] == "altitude_reached" for o in log),
     "holds 45 deg pitch": any(abs(o["pitch"] - 45) < 10 and o["main"] > 0.9 for o in log),
     "restarts": last["attempt"] == 2 and last["restart"] != "",
     "back on the pad with full fuel": last["landed"] == 1 and abs(last["fuel_kg"] - 750) < 1,
