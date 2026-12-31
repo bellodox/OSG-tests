@@ -1,9 +1,30 @@
-# ShuttlePB: pad to 200 km orbit with a four-agent crew
+# ShuttlePB: pad to 200 km orbit
 
 One Metaverse Simulator, one unmodified ShuttlePB with full fuel at Cape Canaveral. Goal:
 periapsis of at least 200 km with engines off, within 6 hours of wall-clock time.
 
-**Status: in development. No orbit flight has been achieved.**
+**Status: in development.** The earlier planner mode (`crew/crew.py`, code-computed climbs) reached orbit
+twice (runs 52960088983 and 52972484856). The current mode, where Laya flies (`crew/pilot.py`), is untested
+with the real model.
+
+## Pilot mode: System 1 flies (`crew/pilot.py`)
+
+`run.ps1` starts this mode.
+
+- **System 0** (the plugin) holds the engine setting and nose angle between decisions.
+- **System 1** (Laya) decides at every check: hover, main engine, engine off, orbit burn along the flight
+  path, and the nose change (-30, -10, 0, +10, +30 degrees). After 10 decisions it can also ask the commander.
+- **System 2** (Granite) writes a short plan at the start, after a restart for a new reason or after every
+  third restart, and when Laya asks. It does not fly.
+- **OSG** holds each decision and its result. For each option Laya sees how often it was tried in similar
+  moments, how often those flights reached orbit or crashed, and the gain in eastward speed, height and
+  peak. Stored flights from earlier runs are read in too. Laya gets no forecasts.
+- **Set by code:** when the next check happens (10 to 60 s, engine marks, fast falling), heading east, and
+  a crash guard. The guard overrides Laya when the ground is under a minute away or the peak is near the
+  1000 km restart limit. Every override is logged and counted (`guard_overrides`).
+- Each Laya call records how much of the question was cut off (`fit`); Laya reads 512 tokens at most.
+
+The sections below describe the planner mode, except Replay, Full log and the restart rules.
 
 ## Flight behaviour
 - The controller uses control surfaces only in forward flight (angle of attack and slip under 15°). In a vertical climb they pitch the nose up harder than the RCS can hold.

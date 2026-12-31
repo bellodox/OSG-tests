@@ -29,7 +29,7 @@ if (-not $ready) { throw "llama-server did not start" }
 $simulator = Start-Process "$Sim/Modules/Server/SpaceXpanse.exe" -WorkingDirectory $Sim -PassThru `
   -ArgumentList "-s orbit -f 0.01 -p OrbitCrew"
 try {
-  python "$PSScriptRoot/crew/crew.py" --io "$Out/io" --out $Out --data $Data --multi $Multi --compute $Compute `
+  python "$PSScriptRoot/crew/pilot.py" --io "$Out/io" --out $Out --data $Data --multi $Multi --compute $Compute `
     --run $Run --minutes $Minutes
   $code = $LASTEXITCODE
 } finally {

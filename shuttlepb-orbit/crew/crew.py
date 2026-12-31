@@ -461,9 +461,12 @@ class Crew:
             self.note("harness", "manual", f"## {title}\n{chunk}".strip())
         self.seed_manual(here.parent / "simulator-manual.md")
         # the shared text is read by Granite once, before the first decision
-        self.shared = f"{MISSION}\n{USE_MEMORY}\nFLIGHT MANUAL:\n{self.manual()}\n{PLAN_HELP}"
+        self.shared = self.shared_prompt()
         self.record("system2", "shared_prompt", None, self.shared, None)
         self.llm("Reply with OK.", 4, False)
+
+    def shared_prompt(self):
+        return f"{MISSION}\n{USE_MEMORY}\nFLIGHT MANUAL:\n{self.manual()}\n{PLAN_HELP}"
 
     def log(self, entry):
         with open(self.out / "crew.jsonl", "a", encoding="utf-8") as f:

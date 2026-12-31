@@ -88,6 +88,10 @@ async function handle(m) {
     const page = await world.range({ runId: m.run, epoch: m.attempt, fromSequence: Math.max(1, last - m.n + 1), limit: m.n });
     return { samples: page.records.map(decode) };
   }
+  if (m.op === 'range') {      // a stretch of any stored flight, also of earlier runs
+    const page = await world.range({ runId: m.run, epoch: m.attempt, fromSequence: m.from, limit: m.n });
+    return { samples: page.records.map(decode) };
+  }
   if (m.op === 'events') {
     const out = [];
     for (const { runId, epoch } of world.streams().streams.slice(-6)) {
