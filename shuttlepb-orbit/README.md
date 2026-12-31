@@ -84,13 +84,22 @@ changes on branch `orbit-test`. A push runs the full test: 335 crew minutes, sto
 
 The OSG store is committed to `data/` after every run. During a flight, the commander gets from it: what any earlier flight did in a similar situation, the lessons OSG retrieves for the problem, and the best plans of all runs. The forecast uses the measured drag and lift.
 
+The `guide` record lists every kind, what it answers and when to use it.
+
 | Record | Content |
 |---|---|
-| `calculation` | exact finishing burn from a state (altitude, climb, eastward speed, mass, fuel) |
-| `air_model` | drag and lift the simulator reported against the forecast model, per 5 km band |
+| `guide` | how and why to retrieve the rest |
+| `debrief` | per run: outcome, best plan, how flights ended, speed |
 | `evidence` | each flown stage: command, state before and after, outcome |
-| `plan`, `flight`, `lesson` | flight plans, what each reached, what failed |
+| `plan`, `flight`, `lesson`, `rejected` | flight plans, what each reached, what failed, what the forecast ruled out |
+| `reasoning`, `note`, `finding` | the commander's reasoning, specialists' objections and lookups |
+| `air_model` | drag and lift the simulator reported against the forecast model, per 5 km band |
+| `calculation` | exact finishing burn from a state (altitude, climb, eastward speed, mass, fuel) |
+| `knowledge`, `manual`, `handbook` | vehicle facts and how to fly |
+| `physics`, `prediction`, `policy` | air force seen, forecasts, commands |
 | compute runs `orbit-*` | OSG Compute receipts, verified again by OSG Multi on import |
 | telemetry streams | full flown trajectories |
+
+The commander's prompt says why to use this memory and receives the relevant records; System 1 picks what each specialist looks up.
 
 Another setup reads them with `node crew/osg_bridge.mjs <osg-multi dir> data/multi` (one JSON request per line, e.g. `{"op":"notes","kind":"air_model","limit":1}`). Compute runs are read with OSG Multi's `verifyRuns`, `exportRun` and `findExactReceipts`, with `openAssets("data/multi")`.

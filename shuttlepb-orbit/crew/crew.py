@@ -179,12 +179,27 @@ def http_json(url, body, timeout):
         return json.load(r)
 
 
-KNOWLEDGE = """Stored in OSG Multi, context shuttlepb/knowledge, for any later run or agent setup.
-calculation: exact finishing burn from a state [altitude m, climb m/s, eastward inertial m/s, mass kg, fuel kg].
-air_model: per 5 km band [drag read, drag model, lift read, lift model, samples] in newtons.
-evidence: a flown stage: what was commanded (did), state before and after, how it ended.
-plan, flight: flight plans and the best apoapsis/periapsis each reached. lesson, physics, manual: as named.
-Compute receipts: compute runs orbit-*. Flown trajectories: telemetry streams."""
+GUIDE = """OSG MEMORY (OSG Multi, context shuttlepb/knowledge): what every run and setup learned. Why use it: every
+flight costs real time and the simulator is slow, so do not rediscover what is already stored.
+Ask with {"op":"notes","kind":KIND,"limit":N} (newest last).
+kind | answers | use it
+guide | this text | first
+debrief | how a run ended, its best plan, how flights ended, speed | before planning from the pad
+evidence | from a state, what was commanded and what it gained | in a similar situation: repeat gains, avoid failures
+lesson | why flights failed or succeeded | when a problem repeats
+plan, flight | plans and what each reached | to fly or improve the best one
+rejected | plans whose forecast missed orbit | do not propose them again
+reasoning, note | the commander's reasoning; specialists' objections | to see why a plan was chosen or doubted
+air_model | drag and lift the simulator reported vs the forecast model, per 5 km band | to forecast
+calculation | exact finishing burn from a state [altitude m, climb m/s, east inertial m/s, mass kg, fuel kg] | instead of calculating it
+knowledge, manual, handbook | vehicle facts and how to fly | for how the simulator behaves
+physics, prediction, policy, finding | air force seen, forecasts, commands, specialists' lookups | for detail
+Also: compute receipts in compute runs orbit-*; full trajectories in the telemetry streams."""
+
+USE_MEMORY = """OSG MEMORY is what earlier flights learned; flights are slow, so use it before guessing. In your input:
+`previous_runs` (start from the best plan, do not repeat how they ended), `similar_past` (repeat what gained,
+avoid what failed), `rejected` (do not propose these again), `lessons`, `osg_compute` (trust it over your own
+arithmetic)."""
 
 
 class Record:
@@ -311,11 +326,12 @@ class Crew:
         for n in self.notes("air_model", 1):
             self.air_table = json.loads(n["text"])
         self.air_unsaved = 0
+        self.started, self.model_seconds, self.thought = time.time(), 0.0, ""
         sys.path.insert(0, str(Path(a.compute).resolve()))
         from compute6 import pack                          # the runtime's own receipt journal format
         self.pack, self.receipts, self.batches = pack, {}, 0
-        if not self.notes("knowledge_index", 1):
-            self.note("harness", "knowledge_index", KNOWLEDGE)
+        if [n["text"] for n in self.notes("guide", 1)] != [GUIDE]:
+            self.note("harness", "guide", GUIDE)
         self.stats = {"decisions": 0, "system1_calls": 0, "system1_choices": 0, "escalations": 0,
                       "model_calls": 0, "empty_replies": 0, "tool_calls": 0, "tool_errors": 0,
                       "plans_created": 0, "second_opinions": 0, "system1_seconds": 0.0, "refinements": 0, "predicted_flights": 0,
@@ -339,7 +355,7 @@ class Crew:
             self.note("harness", "manual", f"## {title}\n{chunk}".strip())
         self.seed_manual(here.parent / "simulator-manual.md")
         # the shared text is read by Granite once, before the first decision
-        self.shared = f"{MISSION}\nFLIGHT MANUAL:\n{self.manual()}\n{PLAN_HELP}"
+        self.shared = f"{MISSION}\n{USE_MEMORY}\nFLIGHT MANUAL:\n{self.manual()}\n{PLAN_HELP}"
         self.record("system2", "shared_prompt", None, self.shared, None)
         self.llm("Reply with OK.", 4, False)
 
@@ -550,6 +566,35 @@ class Crew:
         ids = [r["receipt"]["id"] for r in group if isinstance(r, dict) and isinstance(r.get("receipt"), dict)]
         return {"bounded_segments": len(group) - len(bad), "receipts": ids[:4]}
 
+    def debrief(self):
+        """What a later run or another setup should know about this one."""
+        flights = [f for f in (json.loads(n["text"]) for n in self.notes("flight", 10**6))
+                   if f.get("run") == self.a.run]
+        best = max(flights, key=lambda f: (f["best_pe_km"], f["best_ap_km"]), default=None)
+        ended = {}
+        for f in flights:
+            ended[f["ended"]] = ended.get(f["ended"], 0) + 1
+        keys = ("orbit", "decisions", "restarts", "plans_created", "model_calls", "empty_replies", "system1_calls",
+                "tool_errors", "calculations_reused", "best_alt_m", "best_pe_km")
+        self.note("historian", "debrief", json.dumps({
+            "run": self.a.run, "code": os.environ.get("GITHUB_SHA", "local")[:7],
+            **{k: self.stats[k] for k in keys}, "flights_ended": ended,
+            "best": best and {"plan": best["plan"], "values": best["values"], "ap_km": best["best_ap_km"],
+                              "pe_km": best["best_pe_km"], "ended": best["ended"]},
+            "minutes": round((time.time() - self.started) / 60),
+            "seconds_per_model_call": round(self.model_seconds / max(1, self.stats["model_calls"]))},
+            separators=(",", ":")))
+
+    def previous_runs(self):
+        """The last debrief of each of the three latest runs."""
+        last = {}
+        for n in self.notes("debrief", 10**6):
+            d = json.loads(n["text"])
+            last.pop(d["run"], None)
+            last[d["run"]] = {k: d[k] for k in ("run", "orbit", "best", "flights_ended", "minutes",
+                                               "seconds_per_model_call")}
+        return list(last.values())[-3:] or None
+
     def similar(self, obs):
         """What any flight, in any run, did from a situation like this one, and what came of it."""
         scale = {"alt_m": 5000, "vspeed": 100, "veast": 500, "fuel_kg": 150}
@@ -605,7 +650,9 @@ class Crew:
 
     def observe(self, agent, obs, attempt, problem=""):
         """Active perception: System 1 selects what this agent looks up in OSG."""
-        options = {"trend": "recent flight samples of this attempt",
+        options = {"debriefs": "how earlier runs ended and their best plans: before planning from the pad",
+                   "advice": "what specialists objected to and plans that missed orbit: when a plan missed orbit",
+                   "trend": "recent flight samples of this attempt",
                    "events": "moments where policies ended or the flight restarted",
                    "policies": "plans flown so far and how they ended",
                    "lessons": "lessons from failed flights",
@@ -621,6 +668,10 @@ class Crew:
             data = [brief(s) for s in self.osg.ask({"op": "events", "n": 8}).get("events", [])]
         elif what == "calculations":
             data = [n["text"][:400] for k in ("calculation", "physics") for n in self.notes(k, 4 if k == "calculation" else 1)]
+        elif what == "debriefs":
+            data = self.previous_runs()
+        elif what == "advice":
+            data = [n["text"][:300] for k in ("note", "rejected") for n in self.notes(k, 3)]
         elif what == "manual":
             data = self.handbook(agent, problem)
         elif what == "policies":
@@ -641,9 +692,11 @@ class Crew:
             body["response_format"] = {"type": "json_schema", "json_schema": {"name": "out", "schema": schema}}
         t = time.time()
         r = http_json(self.a.llm + "/v1/chat/completions", body, 1800)
+        self.model_seconds += time.time() - t
         self.stats["model_calls"] += 1
         choice = r["choices"][0]
         text, thought = choice["message"].get("content") or "", choice["message"].get("reasoning_content") or ""
+        self.thought = thought or getattr(self, "thought", "")
         if not text.strip():
             self.stats["empty_replies"] += 1
         timings = r.get("timings") or {}
@@ -785,7 +838,9 @@ class Crew:
         with ThreadPoolExecutor(3) as pool:
             found = dict(zip(ROLES, pool.map(lambda n: self.finding(n, obs, attempt, last, problem), ROLES)))
         situation = json.dumps({"now": brief(obs), "problem": problem, "osg_compute": self.calculations(obs),
-                                "similar_past": self.similar(obs), "lessons": self.lessons(problem),
+                                "previous_runs": self.previous_runs(), "similar_past": self.similar(obs),
+                                "rejected": [n["text"][:250] for n in self.notes("rejected", 2)],
+                                "lessons": self.lessons(problem),
                                 "findings": found}, separators=(",", ":"))[:6000]
         task = (f"{situation}\nYou are the commander and pilot. Write the flight plan that starts from the state in "
                 "`now`. Answer with the plan JSON only.")
@@ -801,6 +856,13 @@ class Crew:
             self.stats["plans_created"] += 1
             plan["id"] = f'{re.sub("[^a-z0-9]+", "-", plan["name"].lower())}-{self.a.run[-5:]}-{self.stats["plans_created"]}'
             tried = self.rehearse(plan, obs)
+            if self.thought:
+                self.note("commander", "reasoning", json.dumps({"plan": plan["id"], "problem": problem[:200],
+                          "reasoning": self.thought[-2400:]}))
+                self.thought = ""
+            if tried[0] <= 0:
+                self.note("commander", "rejected", json.dumps({"plan": plan["id"], "stages": plan["stages"],
+                          "best_forecast_end": brief(tried[2][-1])}, separators=(",", ":")))
             r = self.note("commander", "plan", json.dumps({**plan, "problem": problem[:200], "on_pad": obs["landed"]},
                                                           separators=(",", ":")))
             plan.update(elementId=r.get("elementId"), version=r.get("version"), flown=[])
@@ -845,7 +907,7 @@ class Crew:
         end, plan = lines[-1], self.plan["record"]
         flown = [s for s in self.osg.ask({"op": "recent", "run": self.a.run, "attempt": attempt, "n": 1000}).get("samples", [])]
         flown = [s for s in flown if not s["landed"]] or [end]
-        flight = {"plan": plan["id"], "values": self.plan["values"], "attempt": attempt, "ended": obs["restart"],
+        flight = {"run": self.a.run, "plan": plan["id"], "values": self.plan["values"], "attempt": attempt, "ended": obs["restart"],
                   "stage": self.plan["stage"] + 1, "best_ap_km": max(s["ap_km"] for s in flown),
                   "best_pe_km": max(s["pe_km"] for s in flown), "end": brief(end)}
         requires = [{"elementId": plan["elementId"], "version": plan["version"]}] if plan.get("elementId") else []
@@ -853,6 +915,7 @@ class Crew:
         self.log({"flight": flight})
         self.save_air(1)
         self.keep_receipts()
+        self.debrief()
 
     def next_plan(self, problem, obs, attempt, fresh):
         """Refine a known plan by calculation, or escalate to System 2."""
@@ -1029,7 +1092,7 @@ class Crew:
             if obs["pe_km"] >= 200 and obs["ap_km"] < 1000 and obs["main"] == 0 and obs["hover"] == 0:
                 self.stats["orbit"] = True
                 if self.plan:
-                    self.note("historian", "flight", json.dumps({"plan": self.plan["record"]["id"], "values": self.plan["values"],
+                    self.note("historian", "flight", json.dumps({"run": self.a.run, "plan": self.plan["record"]["id"], "values": self.plan["values"],
                               "attempt": attempt, "ended": "ORBIT", "stage": self.plan["stage"] + 1,
                               "best_ap_km": obs["ap_km"], "best_pe_km": obs["pe_km"], "end": brief(obs)}))
                 self.note("harness", "lesson", f'ORBIT reached: pe {obs["pe_km"]} km, ap {obs["ap_km"]} km, '
@@ -1049,6 +1112,7 @@ class Crew:
         self.save_air(1)
         while self.receipts:
             self.keep_receipts()
+        self.debrief()
         self.stats["osg_notes_total"] = self.osg.ask({"op": "notes", "limit": 1})["total"]
         self.stats["osg_streams"] = self.osg.ask({"op": "streams"}).get("streams")
         (self.out / "summary.json").write_text(json.dumps(self.stats, indent=1))
