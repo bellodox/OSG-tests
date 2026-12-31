@@ -1,0 +1,20 @@
+{"llm_seconds": 165.8, "reply": ""}
+{"llm_seconds": 166.0, "reply": ""}
+{"llm_seconds": 166.0, "reply": ""}
+{"llm_seconds": 51.2, "reply": ""}
+{"obs": {"seq": 1, "attempt": 1, "t": 0.0, "flight_t": 0.0, "alt_m": 1.3, "vspeed": 0.0, "hspeed": 0.0, "airspeed": 0.0, "pitch": -1.44, "bank": 0.0, "heading": 90.0, "tilt": 1.44, "rate": 0.0, "fuel_kg": 750.0, "mass_kg": 1250.0, "pe_km": -6362.52, "ap_km": 0.0, "dynp_pa": 0.0, "landed": 1, "main": 0.0, "hover": 0.0, "restart": ""}, "command": {"pitch_deg": 90, "heading_deg": 90, "main": 0, "hover": 0, "hold_s": 10, "cut_ap_km": 250, "cut_pe_km": 205}}
+{"llm_seconds": 126.4, "reply": ""}
+{"llm_seconds": 126.4, "reply": ""}
+{"llm_seconds": 126.4, "reply": ""}
+{"llm_seconds": 50.2, "reply": ""}
+{"obs": {"seq": 2, "attempt": 1, "t": 10.01, "flight_t": 10.01, "alt_m": 1.3, "vspeed": 0.0, "hspeed": 0.0, "airspeed": 0.0, "pitch": -1.44, "bank": 0.0, "heading": 90.0, "tilt": 1.44, "rate": 0.0, "fuel_kg": 750.0, "mass_kg": 1250.0, "pe_km": -6362.53, "ap_km": 0.0, "dynp_pa": 0.0, "landed": 1, "main": 0.0, "hover": 0.0, "restart": ""}, "command": {"pitch_deg": 90, "heading_deg": 90, "main": 0, "hover": 0, "hold_s": 10, "cut_ap_km": 250, "cut_pe_km": 205}}
+{"llm_seconds": 133.4, "reply": ""}
+{"llm_seconds": 133.4, "reply": ""}
+{"llm_seconds": 133.4, "reply": ""}
+{"llm_seconds": 52.0, "reply": ""}
+{"obs": {"seq": 3, "attempt": 1, "t": 20.01, "flight_t": 20.01, "alt_m": 1.3, "vspeed": 0.0, "hspeed": 0.0, "airspeed": 0.0, "pitch": -1.44, "bank": 0.0, "heading": 90.0, "tilt": 1.44, "rate": 0.0, "fuel_kg": 750.0, "mass_kg": 1250.0, "pe_km": -6362.53, "ap_km": 0.0, "dynp_pa": 0.0, "landed": 1, "main": 0.0, "hover": 0.0, "restart": ""}, "command": {"pitch_deg": 90, "heading_deg": 90, "main": 0, "hover": 0, "hold_s": 10, "cut_ap_km": 250, "cut_pe_km": 205}}
+{"llm_seconds": 140.5, "reply": ""}
+{"llm_seconds": 140.5, "reply": ""}
+{"llm_seconds": 140.7, "reply": ""}
+{"llm_seconds": 54.0, "reply": ""}
+{"obs": {"seq": 4, "attempt": 1, "t": 30.01, "flight_t": 30.01, "alt_m": 1.3, "vspeed": 0.0, "hspeed": 0.0, "airspeed": 0.0, "pitch": -1.44, "bank": 0.0, "heading": 90.0, "tilt": 1.44, "rate": 0.0, "fuel_kg": 750.0, "mass_kg": 1250.0, "pe_km": -6362.53, "ap_km": 0.0, "dynp_pa": 0.0, "landed": 1, "main": 0.0, "hover": 0.0, "restart": ""}, "command": {"pitch_deg": 90, "heading_deg": 90, "main": 0, "hover": 0, "hold_s": 10, "cut_ap_km": 250, "cut_pe_km": 205}}
