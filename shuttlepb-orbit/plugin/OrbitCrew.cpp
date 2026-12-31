@@ -327,7 +327,7 @@ private:
   // Which end condition or limit of the running policy has fired, if any.
   const char* ended(double simt) {
     const double t = simt - policyStart;
-    if (t < std::min(1.0, cmd.maxS) - 1e-6) return nullptr;
+    if (t < (cmd.maxS < 1.0 ? cmd.maxS : 1.0) - 1e-6) return nullptr;
     double pe, ap;
     orbit(pe, ap);
     VECTOR3 vel = _V(0, 0, 0);
