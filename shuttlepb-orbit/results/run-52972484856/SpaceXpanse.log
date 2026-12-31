@@ -1,0 +1,66 @@
+**** SpaceXpanse.log
+000000.001: Build Aug 10 2024 [v.602931718]
+000000.001: Timer precision: 1e-07 sec
+000000.024: Found 0 joystick(s)
+000001.646: Module AtlantisConfig.dll .... [Build 240810, API 240810]
+000001.646: Loading module AtlantisConfig (legacy interface)
+000001.647: Module AtmConfig.dll ......... [Build 240810, API 240810]
+000001.647: Loading module AtmConfig (legacy interface)
+000001.648: Module DGConfigurator.dll .... [Build 240810, API 240810]
+000001.648: Loading module DGConfigurator (legacy interface)
+000001.649: Module OrbitCrew.dll ......... [Build ******, API 261231]
+000001.649: Loading module OrbitCrew
+000001.650: 
+000001.650: **** Creating simulation session
+000001.664: Module Sun.dll ............... [Build 240810, API 240810]
+000001.747: VSOP87(E) Sun: Precision 1.0e-06, Terms 554/6634
+000001.749: Module Mercury.dll ........... [Build 240810, API 240810]
+000001.822: VSOP87(B) Mercury: Precision 1.0e-05, Terms 167/7123
+000001.825: Module Venus.dll ............. [Build 240810, API 240810]
+000001.826: Module VenusAtm2006.dll ...... [Build 240810, API 240810]
+000001.827: Loading module VenusAtm2006 (legacy interface)
+000001.843: VSOP87(B) Venus: Precision 1.0e-05, Terms 79/1710
+000001.882: Module Earth.dll ............. [Build 240810, API 240810]
+000001.892: Module EarthAtmJ71G.dll ...... [Build 240810, API 240810]
+000001.893: Loading module EarthAtmJ71G (legacy interface)
+000001.920: VSOP87(B) Earth: Precision 1.0e-08, Terms 2564/2564
+000002.273: Module Moon.dll .............. [Build 240810, API 240810]
+000002.297: ELP82: Precision 1.0e-05, Terms 116/829
+000002.306: Module Mars.dll .............. [Build 240810, API 240810]
+000002.308: Module MarsAtm2006.dll ....... [Build 240810, API 240810]
+000002.308: Loading module MarsAtm2006 (legacy interface)
+000002.377: VSOP87(B) Mars: Precision 1.0e-05, Terms 405/6400
+000002.413: Module Galsat.dll ............ [Build 240810, API 240810]
+000002.418: Module Jupiter.dll ........... [Build 240810, API 240810]
+000002.457: VSOP87(B) Jupiter: Precision 1.0e-06, Terms 1624/3625
+000002.462: Module Io.dll ................ [Build 240810, API 240810]
+000002.467: Module Europa.dll ............ [Build 240810, API 240810]
+000002.470: Module Ganymede.dll .......... [Build 240810, API 240810]
+000002.474: Module Callisto.dll .......... [Build 240810, API 240810]
+000002.481: Module Satsat.dll ............ [Build 240810, API 240810]
+000002.495: Module Saturn.dll ............ [Build 240810, API 240810]
+000002.559: VSOP87(B) Saturn: Precision 1.0e-06, Terms 2904/6365
+000002.563: Module Mimas.dll ............. [Build 240810, API 240810]
+000002.564: SATSAT Mimas: Terms 113
+000002.567: Module Enceladus.dll ......... [Build 240810, API 240810]
+000002.568: SATSAT Enceladus: Terms 33
+000002.572: Module Tethys.dll ............ [Build 240810, API 240810]
+000002.572: SATSAT Tethys: Terms 101
+000002.576: Module Dione.dll ............. [Build 240810, API 240810]
+000002.576: SATSAT Dione: Terms 59
+000002.580: Module Rhea.dll .............. [Build 240810, API 240810]
+000002.581: SATSAT Rhea: Terms 68
+000002.585: Module Titan.dll ............. [Build 240810, API 240810]
+000002.585: SATSAT Titan: Terms 100
+000002.595: Module Iapetus.dll ........... [Build 240810, API 240810]
+000002.595: SATSAT Iapetus: Terms 605
+000002.599: Module Uranus.dll ............ [Build 240810, API 240810]
+000002.658: VSOP87(B) Uranus: Precision 1.0e-06, Terms 1827/5269
+000002.684: Module Neptune.dll ........... [Build 240810, API 240810]
+000002.704: VSOP87(B) Neptune: Precision 1.0e-06, Terms 391/2024
+000002.714: Finished initialising world
+000002.716: Module ShuttlePB.dll ......... [Build 240810, API 240810]
+000002.718: Finished initialising status
+000002.719: Finished initialising camera
+000002.719: Finished setting up render state
+000002.720: OrbitCrew start
