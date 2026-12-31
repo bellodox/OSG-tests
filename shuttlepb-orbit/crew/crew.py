@@ -12,7 +12,7 @@ Compute server bounds a share of the chosen flight, and the drag and lift the si
 reports in flight calibrate the forecast.
 OSG Multi keeps knowledge, manual, policies, plans, predictions, evidence, air measurements and lessons.
 Predictions are never evidence: only the simulator decides."""
-import argparse, itertools, json, math, os, re, subprocess, sys, threading, time, urllib.request
+import argparse, hashlib, itertools, json, math, os, re, subprocess, sys, threading, time, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from fractions import Fraction
 from pathlib import Path
@@ -49,7 +49,10 @@ over 10 m/s, lands again after 60 s, empties its tanks out of orbit, or passes 1
 to, the speed still to add there to reach orbit, its fuel and burn time, and when to start it. Its
 `physics` part tells from flown steps up to which altitude the air still pushed on the ship."""
 
-PLAN_HELP = """Write one plan as JSON. Use "vary" for up to 3 values you are unsure of: give stage
+PLAN_HELP = """A stage in `blocks` was flown in the simulator and worked. To fly it again unchanged, write
+{"use":"<its id>"} in place of that stage. When your plan revises an earlier one, first fill "revision":
+failed (what went wrong), because (why it happened), change (what this plan does differently).
+Write one plan as JSON. Use "vary" for up to 3 values you are unsure of: give stage
 number (from 1), field (pitch0, pitch1, ramp_s or value) and a low and high bound. OSG calculations
 will try many values inside your bounds, so choose the structure and sensible bounds; do not
 calculate trajectories yourself. Format example only, not a solution:
@@ -77,18 +80,40 @@ UNTIL = {"altitude_m": ("until_alt_m", "altitude_reached"), "apoapsis_km": ("unt
          "time_s": ("max_s", "heartbeat"),
          "time_to_apoapsis_s": ("until_apt_s", "apoapsis_time_reached")}
 _NUM = {"type": "number"}
-PLAN_SCHEMA = {"type": "object", "required": ["name", "why", "stages", "vary"], "properties": {
-    "name": {"type": "string", "maxLength": 24}, "why": {"type": "string", "maxLength": 160},
-    "stages": {"type": "array", "minItems": 1, "maxItems": 7, "items": {
-        "type": "object", "required": ["main", "hover", "pitch0", "pitch1", "ramp_s", "until", "value"],
-        "properties": {"main": _NUM, "hover": _NUM, "pitch0": _NUM, "pitch1": _NUM, "ramp_s": _NUM,
-                       "until": {"type": "string", "enum": list(UNTIL)}, "value": _NUM,
-                       "mode": {"type": "string", "enum": MODES}, "heading": _NUM, "bank": _NUM,
-                       "rcs_forward": _NUM, "rcs_up": _NUM, "rcs_right": _NUM}}},
-    "vary": {"type": "array", "maxItems": 3, "items": {
-        "type": "object", "required": ["stage", "field", "low", "high"],
-        "properties": {"stage": {"type": "integer"}, "field": {"type": "string", "enum": ["pitch0", "pitch1", "ramp_s", "value"]},
-                       "low": _NUM, "high": _NUM}}}}}
+REVISION = ("failed", "because", "change")
+STAGE_SCHEMA = {"type": "object", "required": ["main", "hover", "pitch0", "pitch1", "ramp_s", "until", "value"],
+    "properties": {"main": _NUM, "hover": _NUM, "pitch0": _NUM, "pitch1": _NUM, "ramp_s": _NUM,
+                   "until": {"type": "string", "enum": list(UNTIL)}, "value": _NUM,
+                   "mode": {"type": "string", "enum": MODES}, "heading": _NUM, "bank": _NUM,
+                   "rcs_forward": _NUM, "rcs_up": _NUM, "rcs_right": _NUM}}
+
+
+def plan_schema(blocks, revising):
+    """The reply format: stages may name a stored block; a revision must say what, why and the change."""
+    stage = STAGE_SCHEMA
+    if blocks:
+        stage = {"anyOf": [STAGE_SCHEMA, {"type": "object", "required": ["use"],
+                                          "properties": {"use": {"type": "string", "enum": list(blocks)}}}]}
+    properties = {"name": {"type": "string", "maxLength": 24}, "why": {"type": "string", "maxLength": 160},
+                  "stages": {"type": "array", "minItems": 1, "maxItems": 7, "items": stage},
+                  "vary": {"type": "array", "maxItems": 3, "items": {
+                      "type": "object", "required": ["stage", "field", "low", "high"],
+                      "properties": {"stage": {"type": "integer"},
+                                     "field": {"type": "string", "enum": ["pitch0", "pitch1", "ramp_s", "value"]},
+                                     "low": _NUM, "high": _NUM}}}}
+    if revising:                                          # first, so the reasons are written before the stages
+        text = {"type": "string", "minLength": 8, "maxLength": 160}
+        properties = {"revision": {"type": "object", "required": list(REVISION),
+                                   "properties": {k: text for k in REVISION}}, **properties}
+    return {"type": "object", "required": [k for k in properties], "properties": properties}
+
+
+def revision_of(raw):
+    """The complete reason for a revision from a model reply, or None."""
+    r = raw.get("revision") if isinstance(raw, dict) else None
+    if not isinstance(r, dict) or not all(isinstance(r.get(k), str) and r[k].strip() for k in REVISION):
+        return None
+    return {k: r[k].strip()[:160] for k in REVISION}
 
 
 THINK = 300          # matches --reasoning-budget in run.ps1
@@ -106,12 +131,17 @@ def clean_policy(raw):
     return p
 
 
-def clean_plan(raw):
+def clean_plan(raw, blocks={}):
     """Bounded plan from a model reply, or None."""
     num = lambda v, d=0.0: float(v) if isinstance(v, (int, float)) and math.isfinite(v) else d
-    stages = [x for x in raw.get("stages") or [] if isinstance(x, dict) and x.get("until") in UNTIL][:7]
+    given = [x for x in raw.get("stages") or [] if isinstance(x, dict)][:7]
+    if any("use" in x and x["use"] not in blocks for x in given):
+        return None                                       # an unknown block must not be dropped silently
+    given = [{**blocks[x["use"]], "block": x["use"]} if "use" in x else x for x in given]
+    stages = [x for x in given if x.get("until") in UNTIL]
     if not stages:
         return None
+    used = {i: x["block"] for i, x in enumerate(stages, 1) if "block" in x}
     stages = [{**{k: round(num(x.get(k)), 3) for k in ("main", "hover", "pitch0", "pitch1", "ramp_s", "value")},
                "until": x["until"], "mode": x.get("mode") if x.get("mode") in MODES else "hold",
                "heading": num(x.get("heading"), 90.0) % 360,
@@ -119,9 +149,9 @@ def clean_plan(raw):
     vary = [{"stage": int(v["stage"]), "field": v["field"], "low": min(num(v.get("low")), num(v.get("high"))),
              "high": max(num(v.get("low")), num(v.get("high")))}
             for v in raw.get("vary") or [] if isinstance(v, dict) and isinstance(v.get("stage"), int)
-            and 1 <= v["stage"] <= len(stages) and v.get("field") in ("pitch0", "pitch1", "ramp_s", "value")][:3]
+            and 1 <= v["stage"] <= len(stages) and v["stage"] not in used and v.get("field") in ("pitch0", "pitch1", "ramp_s", "value")][:3]
     return {"name": str(raw.get("name") or "plan")[:24], "why": str(raw.get("why") or "")[:160],
-            "stages": stages, "vary": vary}
+            "stages": stages, "vary": vary, **({"blocks": used} if used else {})}
 
 
 def lifts(obs, path):
@@ -129,11 +159,38 @@ def lifts(obs, path):
     return not obs["landed"] or any(x[2] > obs["alt_m"] + 10 for x in path)
 
 
-def to_policies(plan, values):
-    """The plan's stages as System 0 policies, with one choice of the varied values."""
+def chosen(plan, values):
+    """The plan's stages with one choice of the varied values."""
     stages = [dict(x) for x in plan["stages"]]
     for v, value in zip(plan["vary"], values):
         stages[v["stage"] - 1][v["field"]] = value
+    return stages
+
+
+def block_key(stage):
+    return hashlib.sha1(json.dumps(stage, sort_keys=True).encode()).hexdigest()[:6]
+
+
+def phase(stage, start, end):
+    """Name of what a flown stage did, from the instruments."""
+    if start["landed"]:
+        return "liftoff"
+    if not stage["main"] and not stage["hover"]:
+        return "coast"
+    if end["pe_km"] >= 100 and end["pe_km"] - start["pe_km"] > 100:
+        return "circularize"
+    return "accelerate" if end["veast"] - start["veast"] > 500 else "climb"
+
+
+def gain(start, end):
+    return {"alt_km": round((end["alt_m"] - start["alt_m"]) / 1000, 2), "east_m_s": round(end["veast"] - start["veast"]),
+            "ap_km": round(end["ap_km"] - start["ap_km"], 1), "pe_km": round(end["pe_km"] - start["pe_km"], 1),
+            "fuel_kg": round(start["fuel_kg"] - end["fuel_kg"])}
+
+
+def to_policies(plan, values):
+    """The plan's stages as System 0 policies, with one choice of the varied values."""
+    stages = chosen(plan, values)
     out = []
     for i, x in enumerate(stages, 1):
         field, event = UNTIL[x["until"]]
@@ -192,6 +249,8 @@ guide | this text | first
 debrief | how a run ended, its best plan, how flights ended, speed | before planning from the pad
 evidence | from a state, what was commanded and what it gained | in a similar situation: repeat gains, avoid failures
 lesson | why flights failed or succeeded | when a problem repeats
+skill | stages that worked in the simulator (tested blocks), their start state, gain, failures | fly them again with {"use":id}
+revision | why a plan was revised: what failed, why, what was changed | do not repeat a change that did not help
 plan, flight | plans and what each reached | to fly or improve the best one
 rejected | plans whose forecast missed orbit | do not propose them again
 reasoning, note | the commander's reasoning; specialists' objections | to see why a plan was chosen or doubted
@@ -202,6 +261,7 @@ physics, prediction, policy, finding | air force seen, forecasts, commands, spec
 Also: compute receipts in compute runs orbit-*; full trajectories in the telemetry streams."""
 
 USE_MEMORY = """OSG MEMORY is what earlier flights learned; flights are slow, so use it before guessing. In your input:
+`blocks` (stages that worked: reuse them), `revisions` (changes already tried and their result),
 `previous_runs` (start from the best plan, do not repeat how they ended), `similar_past` (repeat what gained,
 avoid what failed), `rejected` (do not propose these again), `lessons`, `osg_compute` (trust it over your own
 arithmetic)."""
@@ -440,6 +500,73 @@ class Crew:
             self.note("harness", "lesson", f'Policy {policy["name"]} ({policy["why"]}) ended in {evidence["ended_by"]} '
                       f'from {json.dumps(evidence["from"])} at {json.dumps(evidence["to"])}', obs["restart"])
 
+    # ---- tested blocks and revisions ----------------------------------------------
+    def note_block(self, obs, restarted):
+        """A stage that reached its limit in the simulator is stored as a block; a stored block that
+        ended in a restart is counted against it. Forecasts are never used here."""
+        if not (self.plan and self.leg and "expected" in self.leg["policy"]):
+            return
+        if not restarted and obs["event"] != self.leg["policy"]["expected"]:
+            return
+        stage = chosen(self.plan["record"], self.plan["values"])[self.plan["stage"]]
+        key = block_key(stage)
+        if restarted:
+            known = [s for s in (json.loads(n["text"]) for n in self.notes("skill", 10**6)) if s["key"] == key]
+            if not known:
+                return
+            record = {**known[-1], "ok": False, "ended": obs["restart"], "run": self.a.run}
+        else:
+            start, end = brief(self.plan["from"]), brief(obs)
+            if any(x.get(k) is None for x in (start, end) for k in ("alt_m", "veast", "ap_km", "pe_km", "fuel_kg")):
+                return
+            g = gain(start, end)
+            thrust = stage["main"] > 0 or stage["hover"] > 0
+            useful = g["alt_km"] > 0.01 or g["east_m_s"] > 5 or g["pe_km"] > 1 or g["ap_km"] > 1
+            if end["landed"] or (thrust and g["east_m_s"] < -100) or not useful:
+                return
+            record = {"key": key, "phase": phase(stage, start, end), "ok": True, "stage": stage,
+                      "from": {k: start[k] for k in ("alt_m", "veast", "vspeed", "fuel_kg", "landed")},
+                      "gives": g, "plan": self.plan["record"]["id"], "run": self.a.run}
+        self.note("harness", "skill", json.dumps(record, separators=(",", ":")))
+
+    def blocks(self, obs):
+        """The best tested block of each kind: id -> stage, and what the commander reads about it."""
+        found = {}
+        for n in self.notes("skill", 10**6):
+            s = json.loads(n["text"])
+            k = found.setdefault(s["key"], {"worked": 0, "failed": 0})
+            k.update(s)
+            k["worked" if s["ok"] else "failed"] += 1
+        best = {}
+        score = lambda s: (s["worked"] - s["failed"], s["gives"]["east_m_s"] + 10 * s["gives"]["ap_km"])
+        for s in found.values():
+            if s["failed"] > s["worked"] or (s["phase"] == "liftoff" and not obs["landed"]):
+                continue
+            if s["phase"] not in best or score(s) > score(best[s["phase"]]):
+                best[s["phase"]] = s
+        stages, shown = {}, []
+        for s in best.values():
+            name = f'{s["phase"]}-{s["key"]}'
+            stages[name] = s["stage"]
+            shown.append({"id": name, "from_alt_km": round(s["from"]["alt_m"] / 1000, 1),
+                          "from_east_m_s": round(s["from"]["veast"]), "gives": s["gives"],
+                          "until": f'{s["stage"]["until"]} {s["stage"]["value"]}', "worked": s["worked"], "failed": s["failed"]})
+        return stages, shown
+
+    def revisions(self, limit=2):
+        """The last revisions of any run, with what the revised plan reached when it flew."""
+        plans, out = self.plans(), []
+        for n in self.notes("revision", limit):
+            r = json.loads(n["text"])
+            flown = plans.get(r["plan"], {}).get("flown")
+            out.append({**{k: r[k] for k in ("plan", *REVISION)},
+                        "result": self.summary(plans[r["plan"]])[-110:] if flown else r["forecast"]})
+        return out
+
+    def revise(self, plan_id, of, problem, reason, forecast):
+        self.note("commander", "revision", json.dumps({"plan": plan_id, "of": of, "problem": problem[:200],
+                  "run": self.a.run, **reason, "forecast": forecast}, separators=(",", ":")))
+
     @staticmethod
     def summary(p):
         if not p["flown"]:
@@ -661,6 +788,8 @@ class Crew:
                    "events": "moments where policies ended or the flight restarted",
                    "policies": "plans flown so far and how they ended",
                    "lessons": "lessons from failed flights",
+                   "skills": "stages that worked before and can be flown again",
+                   "revisions": "why earlier plans were changed and whether that helped",
                    "knowledge": "vehicle facts and measurements",
                    "calculations": "what any agent calculated with OSG Compute, and where the air acted on flown steps",
                    "manual": "a section of the full simulator manual"}
@@ -675,6 +804,10 @@ class Crew:
             data = [n["text"][:400] for k in ("calculation", "physics") for n in self.notes(k, 4 if k == "calculation" else 1)]
         elif what == "debriefs":
             data = self.previous_runs()
+        elif what == "skills":
+            data = self.blocks(obs)[1]
+        elif what == "revisions":
+            data = self.revisions(3)
         elif what == "advice":
             data = [n["text"][:300] for k in ("note", "rejected") for n in self.notes(k, 3)]
         elif what == "manual":
@@ -842,21 +975,34 @@ class Crew:
         last = self.plan
         with ThreadPoolExecutor(3) as pool:
             found = dict(zip(ROLES, pool.map(lambda n: self.finding(n, obs, attempt, last, problem), ROLES)))
-        situation = json.dumps({"now": brief(obs), "problem": problem, "osg_compute": self.calculations(obs),
-                                "previous_runs": self.previous_runs(), "similar_past": self.similar(obs),
+        stages, shown = self.blocks(obs)
+        previous = self.previous_runs()
+        failed_plan = last and {"plan": last["record"]["id"], "in_stage": last["stage"] + 1,
+                                "stages": chosen(last["record"], last["values"])}
+        situation = json.dumps({"now": brief(obs), "problem": problem, "failed_plan": failed_plan, "blocks": shown,
+                                "revisions": self.revisions(), "osg_compute": self.calculations(obs),
+                                "previous_runs": previous, "similar_past": self.similar(obs),
                                 "rejected": [n["text"][:250] for n in self.notes("rejected", 2)],
                                 "lessons": self.lessons(problem),
-                                "findings": found}, separators=(",", ":"))[:6000]
+                                "findings": found}, separators=(",", ":"))[:7500]
         task = (f"{situation}\nYou are the commander and pilot. Write the flight plan that starts from the state in "
                 "`now`. Answer with the plan JSON only.")
         best, base = None, task
+        earlier = last["record"]["id"] if last else previous and previous[-1]["best"] and previous[-1]["best"]["plan"]
         for attempt_no in range(5 if obs["landed"] else 2):  # on the pad, ask until a plan lifts off
-            text = self.llm(task, THINK + 750, True, PLAN_SCHEMA)
+            revising = bool(earlier) or attempt_no > 0
+            schema = plan_schema(stages, revising)
+            text = self.llm(task, THINK + 850, True, schema)
             raw = last_json(text, ("stages",))
             if not raw:                                      # thinking used up the reply: answer directly
-                raw = last_json(self.llm(task, 750, False, PLAN_SCHEMA), ("stages",))
-            plan = clean_plan(raw) if raw else None
+                raw = last_json(self.llm(task, 850, False, schema), ("stages",))
+            plan = clean_plan(raw, stages) if raw else None
             if not plan:
+                continue
+            reason = revision_of(raw)
+            if revising and not reason:
+                task += ('\nYour reply was not flown: "revision" must say what failed, because of what, '
+                         "and what you change.")
                 continue
             self.stats["plans_created"] += 1
             plan["id"] = f'{re.sub("[^a-z0-9]+", "-", plan["name"].lower())}-{self.a.run[-5:]}-{self.stats["plans_created"]}'
@@ -866,6 +1012,10 @@ class Crew:
                           "reasoning": self.thought[-2400:]}))
                 self.thought = ""
             flies = lifts(obs, tried[3])
+            if reason:
+                self.revise(plan["id"], earlier, problem, reason, "forecast reaches orbit" if tried[0] > 0
+                            else "forecast misses orbit" if flies else "forecast never leaves the pad")
+                earlier = plan["id"]
             if tried[0] <= 0 or not flies:
                 self.note("commander", "rejected", json.dumps({"plan": plan["id"], "stages": plan["stages"],
                           "never_leaves_pad": not flies,
@@ -953,6 +1103,13 @@ class Crew:
                     self.stats["system1_choices"] += 1
                     self.stats["refinements"] += 1
                     plan, tried = options[pick or next(iter(options))]
+                    if plan["flown"]:
+                        was = plan["flown"][-1]
+                        self.revise(plan["id"], plan["id"], problem, {
+                            "failed": f'it ended {was["ended"]} in stage {was["stage"]}'[:160],
+                            "because": f'values {was["values"]} did not reach orbit in the simulator'[:160],
+                            "change": f"same stages, values {tried[1]} forecast to reach orbit"[:160]},
+                            "forecast reaches orbit")
                     return self.start_plan(plan, tried, obs), "system1+calculation"
         elif obs["t"] - self.planned_t < 30:                 # exact rule: let the flight move on first
             self.coasting = problem
@@ -1036,6 +1193,7 @@ class Crew:
         more = current + 1 < len(stages)
         if obs["event"] == stages[current]["expected"] and more:       # exact rule: stage done
             self.plan["stage"] += 1
+            self.plan["from"] = obs
             return stages[current + 1], "rule"
         # novelty: the stage ended early, ran out of time, or the plan is over without orbit
         options = {"escalate": "the plan no longer fits the situation, create a new plan from here"}
@@ -1055,6 +1213,7 @@ class Crew:
         if pick == "next_stage":
             self.stats["system1_choices"] += 1
             self.plan["stage"] += 1
+            self.plan["from"] = obs
             return stages[current + 1], "system1"
         reason = "the plan is over without orbit" if not more else f'stage {current + 1} ended with {obs["event"]}'
         return self.next_plan(reason, obs, attempt, False)
@@ -1087,7 +1246,10 @@ class Crew:
             self.ingest()
             restarted = obs["attempt"] != attempt
             if restarted:
-                self.prev = self.leg = None
+                self.prev = None
+            self.note_block(obs, restarted)                  # before a warning renames the event
+            if restarted:
+                self.leg = None
             alarm = None if restarted else self.warning(obs)
             if alarm:
                 obs = {**obs, "event": "warning: " + alarm}

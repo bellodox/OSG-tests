@@ -91,6 +91,8 @@ The `guide` record lists every kind, what it answers and when to use it.
 | `guide` | how and why to retrieve the rest |
 | `debrief` | per run: outcome, best plan, how flights ended, speed |
 | `evidence` | each flown stage: command, state before and after, outcome |
+| `skill` | tested blocks: a stage that reached its limit in the simulator, with start state, gain and failure count. The commander flies one again with `{"use": id}` |
+| `revision` | for every revised plan: what failed, why, what changed, and what came of it |
 | `plan`, `flight`, `lesson`, `rejected` | flight plans, what each reached, what failed, what the forecast ruled out |
 | `reasoning`, `note`, `finding` | the commander's reasoning, specialists' objections and lookups |
 | `air_model` | drag and lift the simulator reported against the forecast model, per 5 km band |
