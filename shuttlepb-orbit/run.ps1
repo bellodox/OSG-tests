@@ -1,11 +1,14 @@
 # Start the model server, the simulator and the crew. Stops when orbit is reached or time is up.
 param([string]$Sim, [string]$Llama, [string]$Model, [string]$Multi, [string]$Compute,
-      [string]$Data, [string]$Out, [string]$Run, [double]$Minutes = 10)
+      [string]$Data, [string]$Out, [string]$Run, [double]$Minutes = 10, [string]$Goal = "earth-orbit")
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force $Out, $Data, "$Out/io" | Out-Null
 $Out = (Resolve-Path $Out).Path; $Sim = (Resolve-Path $Sim).Path
 Copy-Item "$PSScriptRoot/orbit.scn" "$Sim/Scenarios/"
 $env:ORBIT_RUN = $Run
+$aim = (Get-Content "$PSScriptRoot/crew/goals.json" -Raw | ConvertFrom-Json).$Goal
+if (-not $aim) { throw "no goal named $Goal in goals.json" }
+$env:ORBIT_GOAL = $Goal; $env:ORBIT_TARGET = $aim.target; $env:ORBIT_CEILING_KM = $aim.reset_above_km
 $env:ORBIT_IO = "$Out/io"; $env:ORBIT_CMD_TIMEOUT = "1800"; $env:ORBIT_SAMPLE_S = "5"
 # Physical cores or all threads: measure, then use the faster one.
 $bench = (Get-ChildItem $Llama -Recurse -Filter llama-bench.exe | Select-Object -First 1).FullName

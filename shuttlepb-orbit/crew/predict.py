@@ -7,6 +7,7 @@ import math
 RE, GM = 6371010.0, 3.986004418e14
 SPIN = 7.2921e-5 * RE * math.cos(math.radians(28.584))      # eastward ground speed at the pad
 EMPTY, VEX, MAIN, HOVER = 500.0, 5e4, 3e4, 1.5e4
+LOW_SIDE, CEILING = 200.0, 1e6                              # km, m: set from the goal
 VLIFT = [-0.1, -0.5, -0.4, -0.1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -0.2, -0.6, -0.6, -0.4, 0.2, 0.5, 0.9, 0.8,
          0.2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.1, 0.4, 0.5, 0.3, -0.1, -0.5]
 LAYERS = [(0, 288.15, -0.0065, 101325.0), (11000, 216.65, 0.0, 22632.0), (20000, 216.65, 0.001, 5474.9),
@@ -35,9 +36,39 @@ def wave(m):
     return 0.04 if m < 1.1 else 0.04 * math.sqrt(0.21 / (m * m - 1))
 
 
-def orbit(h, vu, ve):
-    """Periapsis and apoapsis altitude in km from altitude, climb and eastward ground speed."""
-    r, vt = RE + h, ve + SPIN * (RE + h) / RE
+def level(o):
+    """Speed over the ground along the ship's own track, and what the planet's spin adds along it (scaled to
+    the surface). The track is east only at the pad: an orbit from the Cape soon runs south-east and turns
+    back, so the eastward speed alone misses up to 940 m/s of the orbital speed."""
+    ve = o.get("veast", o.get("hspeed", 0.0))
+    if "spin" in o:                                           # a state this module made
+        return ve, o["spin"]
+    if not o.get("orb_speed") or o.get("landed"):
+        return ve, SPIN
+    ground = o.get("hspeed", abs(ve))
+    if ve < 0 and ground < 1000:
+        ground = -ground
+    vt = math.sqrt(max(0.0, o["orb_speed"] ** 2 - o["vspeed"] ** 2))
+    return ground, (vt - ground) * RE / (RE + o["alt_m"])
+
+
+def level_speed(o):
+    """Horizontal speed in orbit terms (not turning with the planet)."""
+    ground, spin = level(o)
+    return ground + spin * (RE + o["alt_m"]) / RE
+
+
+def track(o):
+    """Compass heading of the path in orbit terms; 90 (east) at the pad."""
+    if o.get("hspeed", 0) < 500 or "vnorth" not in o:
+        return 90.0
+    east = o["veast"] + 7.2921e-5 * (RE + o["alt_m"]) * math.cos(math.radians(o.get("lat", 28.584)))
+    return math.degrees(math.atan2(east, o["vnorth"])) % 360
+
+
+def orbit(h, vu, ve, spin=SPIN):
+    """Periapsis and apoapsis altitude in km from altitude, climb and ground speed along the track."""
+    r, vt = RE + h, ve + spin * (RE + h) / RE
     energy, ang = (vu * vu + vt * vt) / 2 - GM / r, r * vt
     if energy >= 0:
         return (r - RE) / 1000, 1e6
@@ -46,9 +77,9 @@ def orbit(h, vu, ve):
     return (a * (1 - e) - RE) / 1000, (a * (1 + e) - RE) / 1000
 
 
-def time_to_apoapsis(h, vu, ve):
+def time_to_apoapsis(h, vu, ve, spin=SPIN):
     """Seconds to the next apoapsis, -1 if the path is open."""
-    r, vt = RE + h, ve + SPIN * (RE + h) / RE
+    r, vt = RE + h, ve + spin * (RE + h) / RE
     energy = (vu * vu + vt * vt) / 2 - GM / r
     if energy >= 0:
         return -1.0
@@ -107,7 +138,8 @@ def air_factors(table):
 
 def fly(stages, start, factors=None):
     """Fly policies from an observation. Returns the state at each stage end and the path."""
-    h, vu, ve = start["alt_m"], start["vspeed"], start.get("veast", start["hspeed"])
+    h, vu = start["alt_m"], start["vspeed"]
+    ve, spin = level(start)
     fuel, pitch, landed = start["fuel_kg"], start["pitch"], bool(start["landed"])
     t, ends, path, q = 0.0, [], [], 0.0
     factors = factors or {}
@@ -128,7 +160,7 @@ def fly(stages, start, factors=None):
             else:
                 pitch += max(-15 * dt, min(15 * dt, want - pitch))
             if mode in (3, 4):                                # prograde, retrograde: along the orbit velocity
-                pitch = math.degrees(math.atan2(vu, ve + SPIN)) + (180 if mode == 4 else 0)
+                pitch = math.degrees(math.atan2(vu, ve + spin)) + (180 if mode == 4 else 0)
             elif mode == 2:
                 pitch = 0.0
             th, side = math.radians(pitch), 1.0 if mode in (3, 4) else east
@@ -143,7 +175,7 @@ def fly(stages, start, factors=None):
                 fh_in = 0.0
             elif mode == 7:             # hold_altitude: the autopilot sets the hover engine to stay at h0
                 climb = max(-20.0, min(20.0, -(h - h0) * 0.1))
-                need = mass * (GM / (RE + h) ** 2 - (ve + SPIN) ** 2 / (RE + h) + climb - vu) - fm_in * math.sin(th)
+                need = mass * (GM / (RE + h) ** 2 - (ve + spin) ** 2 / (RE + h) + climb - vu) - fm_in * math.sin(th)
                 fh_in = fh = max(0.0, min(HOVER * on, need / max(0.3, math.cos(th))))
             else:
                 fh_in = fh
@@ -156,9 +188,9 @@ def fly(stages, start, factors=None):
                 d, l = kd * d / mass, kl * l / mass
                 au += (-d * vu + l * ve) / v
                 ae += (-d * ve - l * vu) / v
-            r, vt = RE + h, ve + SPIN * (RE + h) / RE
+            r, vt = RE + h, ve + spin * (RE + h) / RE
             au += vt * vt / r - GM / (r * r)
-            ae -= vu * vt / r + vu * SPIN / RE               # keeps angular momentum, ground-relative
+            ae -= vu * vt / r + vu * spin / RE               # keeps angular momentum, ground-relative
             if landed and au <= 0.01:   # rolling: wheel friction (coefficient 1) against the weight still on them
                 au = min(au, 0.0)
                 if abs(ve) <= 0.5 and abs(ae) <= -au:
@@ -175,12 +207,12 @@ def fly(stages, start, factors=None):
             fuel = max(0.0, fuel - (fm + fh) / VEX * dt)
             t += dt
             ts += dt
-            pe, ap = orbit(h, vu, ve)
+            pe, ap = orbit(h, vu, ve, spin)
             if h < 0:
                 event = "hits_ground"
-            elif fuel <= 0 and pe < 200:
+            elif fuel <= 0 and pe < LOW_SIDE:
                 event = "fuel_empty"
-            elif h > 1e6:
+            elif h > CEILING:
                 event = "too_high"
             elif ts < 1:
                 continue
@@ -196,14 +228,14 @@ def fly(stages, start, factors=None):
                 event = "apoapsis_reached"
             elif p["until_alt_m"] and h >= p["until_alt_m"]:
                 event = "altitude_reached"
-            elif p.get("until_apt_s") and 0 <= time_to_apoapsis(h, vu, ve) <= p["until_apt_s"]:
+            elif p.get("until_apt_s") and 0 <= time_to_apoapsis(h, vu, ve, spin) <= p["until_apt_s"]:
                 event = "apoapsis_time_reached"
             elif ts >= p["max_s"]:
                 event = "heartbeat"
-        ends.append({"t": round(t, 1), "alt_m": round(h, 1), "vspeed": round(vu, 1), "hspeed": round(abs(ve), 1), "veast": round(ve, 1),
+        ends.append({"t": round(t, 1), "alt_m": round(h, 1), "vspeed": round(vu, 1), "hspeed": round(abs(ve), 1), "veast": round(ve, 1), "spin": spin,
                      "pitch": round(pitch, 1), "fuel_kg": round(fuel, 1), "pe_km": round(pe, 1),
                      "ap_km": round(ap, 1), "dynp_pa": round(q, 1), "landed": int(landed), "event": event})
-        if event in ("hits_ground", "fuel_empty", "too_high") or pe >= 200:
+        if event in ("hits_ground", "fuel_empty", "too_high") or pe >= LOW_SIDE:
             break
     return ends, path
 

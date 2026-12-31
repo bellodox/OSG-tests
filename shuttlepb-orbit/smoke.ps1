@@ -3,6 +3,7 @@ $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force "$Out/io" | Out-Null
 $Out = (Resolve-Path $Out).Path; $Sim = (Resolve-Path $Sim).Path
 Copy-Item "$PSScriptRoot/orbit.scn" "$Sim/Scenarios/"
+$env:ORBIT_TARGET = "Moon"      # adds the Moon instruments, so the check covers them
 $env:ORBIT_IO = "$Out/io"; $env:ORBIT_CMD_TIMEOUT = "60"
 $simulator = Start-Process "$Sim/Modules/Server/SpaceXpanse.exe" -WorkingDirectory $Sim -PassThru `
   -ArgumentList "-s orbit -f 0.01 -p OrbitCrew"

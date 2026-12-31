@@ -4,12 +4,18 @@ One Metaverse Simulator, one unmodified ShuttlePB with full fuel at Cape Canaver
 periapsis of at least 200 km with engines off, within 6 hours of wall-clock time.
 
 **Status: in development.** The earlier planner mode (`crew/crew.py`, code-computed climbs) reached orbit
-twice (runs 52960088983 and 52972484856). Training mode (`crew/pilot.py`, below) has not reached orbit in the
-simulator yet. Its first check run (52994417909) got the low side to -42 km.
+twice (runs 52960088983 and 52972484856). Training mode (`crew/pilot.py`, below) reached orbit in 5 of 6 flights of
+run 53008570739, two of them live from the pad. Learning is not shown yet: the first of those orbits came before any
+flight record existed.
 
 ## Training mode: the crew learns to fly (`crew/pilot.py`)
 
 `run.ps1` starts this mode. The ship is reset again and again until the crew masters the flight or time runs out.
+
+**The goal is a setting** (`crew/goals.json`, `run.ps1 -Goal`): target body, orbit limits, reset height, time
+acceleration and how many live successes in a row count as mastered. `earth-orbit` is flown. `moon-orbit` is defined
+but refused: the crossing from Earth orbit is not worked out yet. The plugin already has the Moon instruments, the
+higher reset height and time acceleration for long coasts (engines off, above 100 km).
 
 **Three stages**
 
@@ -36,8 +42,16 @@ simulator yet. Its first check run (52994417909) got the low side to -42 km.
   calculation. Each action gets half the score it led to and half the best score that followed.
 - **Burn and coast points:** when the peak is over 195 km and the finishing burn is under 500 m/s, the calculated
   action is flown: coast to the peak, then burn prograde.
-- **Forecast:** `crew/predict.py`, with drag and lift scaled by what flights measured. Its error has not been
-  measured. It is a forecast, never evidence.
+- **Forecast** (`crew/foresee.py`): the motion is written as a power series in time and OSG Compute solves it exactly.
+  Each option on Laya's table is forecast this way before she chooses. `crew/predict.py` only sorts out which options
+  get there, and covers hold-altitude. Against the recordings of run 53008570739 (median height error): 0.25 m after
+  60 s of coasting, 0.6 m after 30 s with the engine on in space, 0.3 m after 15 s in the air. Largest errors are
+  hundreds of metres, where the nose turned or the engine changed between two recorded samples.
+- **Checked against flight:** every action flown for 3 to 160 s is compared with its forecast. The difference is kept in
+  OSG per action and height, and after five comparisons it corrects later forecasts.
+- **Similar situations:** every step flown is a point in OSG Multi (height, climb, level speed, peak, low side, time to
+  the peak). OSG's nearest-vector search finds past steps like the present one, from any cell, run or goal. Three good
+  results are enough to act at once; fewer still weigh in Laya's options and are shown to Granite.
 - **Training Laya:** her decision layers are retrained between flights (`crew/learn_laya.py`, encoder frozen).
   A result that answers at random is not taken. On the 21 examples of the first check run that happened.
 - **Orbit:** low side over 200 km and peak under 990 km.
@@ -45,7 +59,8 @@ simulator yet. Its first check run (52994417909) got the low side to -42 km.
   `results/<run>/flights.jsonl` tells how a flight ended, its score, whether it was live, its simulated seconds
   per real second and the slowest reply.
 
-OSG records of this mode: `flight3` (cell, action, progress; the reflex table is rebuilt from them), `action2`,
+OSG records of this mode: `flight4` (cell, action, progress, situation; reflexes and similar situations are rebuilt
+from them), `forecast_error`, `action2`,
 `lesson`, `calculations` (eight results per record). Proofs are stored for the burn points only; every Compute
 call is in the run log.
 

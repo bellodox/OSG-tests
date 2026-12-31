@@ -12,7 +12,9 @@ CLIMB = "45 45 1 90 1 0 10 0 0 0 0 -100000 0 0 0 0 0 0"
 COAST = "45 45 1 90 0 0 20 0 0 0 0 -100000 0 0 0 0 0 0"
 LEVEL = "0 0 1 90 0 0 10 0 0 0 0 -100000 2 0 0 0 0 0"      # autopilot button
 LIVE = "0 0 1 90 0 0 1 0 0 0 0 -100000 2 0 0 0 0 0 0 1"    # fly for real: the simulator does not wait
-PLAN = [LIFT, CLIMB, CLIMB, LEVEL, LIVE, LIVE, LIVE, LIVE, LIVE] + [COAST] * 30
+UP = "80 80 1 90 1 0 120 105000 0 0 0 -100000 0 0 0 0 0 0"
+FAST = "0 0 1 90 0 0 20 0 0 0 0 -100000 2 0 0 0 0 0 0 1 10"   # live with 10 times time acceleration, engines off
+PLAN = [LIFT, CLIMB, CLIMB, LEVEL, LIVE, LIVE, LIVE, LIVE, LIVE, UP] + [FAST] * 4 + [COAST] * 60
 seen, i, log, marks, end = 0, 0, [], [], time.time() + 600
 while time.time() < end:
     try:
@@ -42,7 +44,12 @@ flown = live[-1][1] - live[1][1] if len(live) > 2 else 0.0          # simulated 
 clock = live[-1][0] - live[1][0] if len(live) > 2 else 1.0          # real seconds
 print(f"live: {flown:.1f} simulated s in {clock:.1f} real s")
 print(f"hover take-off: {log[1]['t'] - log[0]['t']:.1f} simulated s in {marks[1][0] - marks[0][0]:.1f} real s")
+fast = [m for m in marks if m[2] == FAST]
+rate = (fast[-1][1] - fast[1][1]) / max(1e-3, fast[-1][0] - fast[1][0]) if len(fast) > 2 else 0.0
+print(f"time acceleration: {rate:.1f} simulated s per real s; Moon {first.get('tgt_dist_km', 0):.0f} km away")
 checks = {
+    "time acceleration of 10 on a live coast": 6 < rate < 12.5,
+    "has the Moon instruments": 350000 < first.get("tgt_dist_km", 0) < 415000,
     "starts landed with full fuel": first["landed"] == 1 and abs(first["fuel_kg"] - 750) < 1,
     "climbs": max(o["alt_m"] for o in log) > first["alt_m"] + 100,
     "ends a policy on its condition": any(o["event"] == "altitude_reached" for o in log),

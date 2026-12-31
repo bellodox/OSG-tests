@@ -5,6 +5,9 @@
 // an end condition, a limit or its heartbeat; that event is published and the crew is asked again.
 // While training, the simulation is held while the crew decides. A command with live = 1 flies for real:
 // the simulator runs at clock speed, never waits, and the reply is applied when it arrives.
+// warp > 1 asks for time acceleration on a coast; it is refused with an engine on, in the air or on the ground.
+// ORBIT_TARGET names the body of the goal (its instruments are added when it is not the Earth) and
+// ORBIT_CEILING_KM the height above which the ship is put back on the pad.
 // Save points: every observation carries the ship's state in the planet's rotating frame and its fuel.
 // restore.txt beside cmd.txt puts that state back (kind 1) or returns the ship to the pad (kind 0).
 #define STRICT
@@ -24,7 +27,7 @@ double clampd(double x, double lo, double hi) { return x < lo ? lo : (x > hi ? h
 struct Command {
   double pitch0 = 0, pitch1 = 0, ramp = 1, heading = 90, main = 0, hover = 0, maxS = 10,
          untilAlt = 0, untilAp = 0, untilPe = 0, maxDynp = 0, minVs = -1e9,
-         mode = 0, bank = 0, rcsF = 0, rcsU = 0, rcsR = 0, untilApT = 0, live = 0;
+         mode = 0, bank = 0, rcsF = 0, rcsU = 0, rcsR = 0, untilApT = 0, live = 0, warp = 1;
 };
 
 class OrbitCrew : public oapi::Module {
@@ -38,6 +41,10 @@ public:
     timeout = t ? atof(t) : 900.0;
     const char* every = getenv("ORBIT_SAMPLE_S");
     if (every && atof(every) > 0) sampleS = atof(every);
+    const char* top = getenv("ORBIT_CEILING_KM");
+    if (top && atof(top) > 0) ceiling = atof(top) * 1000.0;
+    const char* body = getenv("ORBIT_TARGET");
+    if (body) target_ = body;
     log("start");
   }
 
@@ -53,6 +60,7 @@ public:
       flightStart = simt;
     }
     if (restoring) { restore(simt); return; }   // DefSetStateEx is only safe before the state update
+    accelerate();
     if (cmd.live > 0) pace(simt); else liveWall = 0;
     if (pending) restart(simt, pending);
     if (restored) { event = "restored"; restored = false; }   // one step later the state is in force
@@ -87,7 +95,8 @@ private:
   bool awaiting = false, routine = false;
   std::string basis;
   ULONGLONG liveWall = 0;
-  double liveSim = 0;
+  double liveSim = 0, liveWarp = 1, ceiling = 1.0e6;
+  std::string target_;
   static constexpr int SAVED = 20;      // flight time, position, velocity, attitude matrix, spin, fuel
   double target[SAVED] = {}, sampleS = 1.0;
 
@@ -134,6 +143,27 @@ private:
   }
 
   static double fin(double x) { return std::isfinite(x) ? x : 0.0; }
+
+  // What the Orbit and Transfer MFDs show when a player selects the goal's body as reference.
+  std::string towards() {
+    if (target_.empty()) return "";
+    OBJHANDLE body = oapiGetGbodyByName(const_cast<char*>(target_.c_str()));
+    if (!body || body == pad.rbody) return "";
+    ELEMENTS el{};
+    ORBITPARAM p{};
+    v->GetElements(body, el, &p, 0, FRAME_EQU);
+    VECTOR3 r = _V(0, 0, 0), w = _V(0, 0, 0);
+    v->GetRelativePos(body, r);
+    v->GetRelativeVel(body, w);
+    const double d = length(r), R = oapiGetSize(body);
+    char b[400];
+    snprintf(b, sizeof b,
+      ",\"tgt\":\"%s\",\"tgt_dist_km\":%.2f,\"tgt_alt_km\":%.2f,\"tgt_speed\":%.2f,\"tgt_climb\":%.2f,"
+      "\"tgt_ecc\":%.5f,\"tgt_pe_km\":%.2f,\"tgt_ap_km\":%.2f",
+      target_.c_str(), d / 1000.0, (d - R) / 1000.0, fin(length(w)), fin(dotp(r, w) / d), fin(el.e),
+      fin((p.PeD - R) / 1000.0), el.e < 1.0 ? fin((p.ApD - R) / 1000.0) : 0.0);
+    return b;
+  }
 
   // The instruments of the Surface and Orbit MFDs that are not already in state().
   std::string instruments() {
@@ -186,7 +216,7 @@ private:
       v->GetAirspeed(), v->GetPitch() / D2R, v->GetBank() / D2R, hdg / D2R, tiltDeg(), length(w),
       v->GetFuelMass(), v->GetMass(), pe, ap, v->GetDynPressure(), v->GroundContact() ? 1 : 0,
       v->GetThrusterGroupLevel(THGROUP_MAIN), v->GetThrusterGroupLevel(THGROUP_HOVER), why_.c_str());
-    return std::string(b) + instruments() + "}";
+    return std::string(b) + instruments() + towards() + "}";
   }
 
   static MATRIX3 transposed(const MATRIX3& m) {
@@ -271,11 +301,19 @@ private:
     }
   }
 
-  // Keep the simulator at clock speed, never faster.
+  // Time acceleration only where a player may use it safely: engines off, out of the air.
+  void accelerate() {
+    const bool calm = cmd.main <= 0 && cmd.hover <= 0 && !v->GroundContact() && v->GetAltitude() > 1.0e5;
+    const double want = calm ? cmd.warp : 1.0;
+    if (oapiGetTimeAcceleration() != want) oapiSetTimeAcceleration(want);
+  }
+
+  // Keep the simulator at clock speed (times the acceleration in force), never faster.
   void pace(double simt) {
     const ULONGLONG now = GetTickCount64();
-    const double ahead = liveWall ? (simt - liveSim) - (now - liveWall) / 1000.0 : 0.0;
-    if (!liveWall || ahead < -0.5 || ahead > 5.0) { liveWall = now; liveSim = simt; return; }
+    const double warp = oapiGetTimeAcceleration();
+    const double ahead = liveWall ? (simt - liveSim) / warp - (now - liveWall) / 1000.0 : 0.0;
+    if (!liveWall || warp != liveWarp || ahead < -0.5 || ahead > 5.0) { liveWall = now; liveSim = simt; liveWarp = warp; return; }
     if (ahead > 0.02) Sleep(static_cast<DWORD>(ahead * 1000.0));
   }
 
@@ -316,10 +354,10 @@ private:
     if (!f) return false;
     long n = 0;
     Command c;
-    const int k = fscanf(f, "%ld %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf", &n,
+    const int k = fscanf(f, "%ld %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf", &n,
                          &c.pitch0, &c.pitch1, &c.ramp, &c.heading, &c.main, &c.hover, &c.maxS, &c.untilAlt,
                          &c.untilAp, &c.untilPe, &c.maxDynp, &c.minVs,
-                         &c.mode, &c.bank, &c.rcsF, &c.rcsU, &c.rcsR, &c.untilApT, &c.live);
+                         &c.mode, &c.bank, &c.rcsF, &c.rcsU, &c.rcsR, &c.untilApT, &c.live, &c.warp);
     fclose(f);
     if (k < 19 || n != seq) return false;      // a reply to an older observation is stale
     c.pitch0 = clampd(c.pitch0, -90, 90);
@@ -333,6 +371,7 @@ private:
     c.rcsF = clampd(c.rcsF, -1, 1);
     c.rcsU = clampd(c.rcsU, -1, 1);
     c.rcsR = clampd(c.rcsR, -1, 1);
+    c.warp = clampd(c.warp, 1, 1000);
     cmd = c;
     setMode(static_cast<int>(c.mode));
     awaiting = false;
@@ -348,9 +387,9 @@ private:
     char a[600];
     snprintf(a, sizeof a, ",\"applied\":{\"pitch0\":%.2f,\"pitch1\":%.2f,\"ramp_s\":%.1f,\"heading\":%.1f,"
              "\"main\":%.2f,\"hover\":%.2f,\"max_s\":%.1f,\"mode\":%.0f,\"bank\":%.1f,\"rcs_forward\":%.2f,"
-             "\"rcs_up\":%.2f,\"rcs_right\":%.2f,\"live\":%.0f,\"fresh\":%d}",
+             "\"rcs_up\":%.2f,\"rcs_right\":%.2f,\"live\":%.0f,\"warp\":%.0f,\"fresh\":%d}",
              cmd.pitch0, cmd.pitch1, cmd.ramp, cmd.heading, cmd.main, cmd.hover, cmd.maxS, cmd.mode, cmd.bank,
-             cmd.rcsF, cmd.rcsU, cmd.rcsR, cmd.live, got ? 1 : 0);
+             cmd.rcsF, cmd.rcsU, cmd.rcsR, cmd.live, cmd.warp, got ? 1 : 0);
     std::string s = basis;
     s.insert(s.size() - 1, a);
     append(io + "/samples.jsonl", s);
@@ -451,7 +490,7 @@ private:
     else if (ground && airborne && lastSpeed > 10.0) why = "hard_impact";
     else if (ground && wasAirborne && flight > 60.0) why = "landed_again";
     else if (v->GetFuelMass() <= 0.0 && pe < 200.0) why = "fuel_empty";
-    else if (alt > 1.0e6) why = "too_high";
+    else if (alt > ceiling) why = "too_high";
     if (ground) airborne = false;
     lastSpeed = speed;
     if (why && !pending) pending = why;

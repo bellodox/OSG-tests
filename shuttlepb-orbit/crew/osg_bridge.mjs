@@ -12,7 +12,7 @@ const load = (p) => import(pathToFileURL(join(multi, 'dist', p)).href);
 const { openStore } = await load('storage-lance/src/index.js');
 const { openAssets } = await load('storage-lance/src/assets.js');
 const { WorldGraph } = await load('core/src/world.js');
-const { ParticipationGraph, remember, context, importRun } = await load('core/src/index.js');
+const { ParticipationGraph, remember, context, importRun, nearest, textDigest } = await load('core/src/index.js');
 
 await mkdir(join(dir, 'assets'), { recursive: true });
 const assets = {
@@ -35,12 +35,32 @@ for (let after, head; ;) {
   after = page.nextAfter; head = page.head;
 }
 notes.sort((a, b) => a.at - b.at);
+// Situations flown: each step of a flight as a point, so that OSG's nearest-vector search finds past situations that
+// resemble the present one. State: height km, climb m/s, level orbital speed m/s, peak km, low side km, s to the peak.
+const situations = { keys: [], hashes: [], data: [], rows: [] };
+function vectorOf([h, v, w, ap, pe, apt]) {
+  const u = [Math.sqrt(Math.max(0, h) / 400), v / 3000 + 0.5, w / 8000, Math.log1p(Math.max(0, ap) / 50) / 3.7, (pe + 6400) / 7000,
+    Math.min(1, apt / 900)].map((x) => Math.min(1, Math.max(0, x)) * Math.PI);
+  const k = 1 / Math.sqrt(u.length);                 // the cosine of two such vectors is the mean cosine of the differences
+  return Float32Array.from(u.flatMap((x) => [Math.cos(x) * k, Math.sin(x) * k]));
+}
+function remembered(note) {
+  if (note.kind !== 'flight4') return;
+  const r = JSON.parse(note.text);
+  r.steps.forEach(([cell, action, value, state], i) => {
+    if (!state) return;
+    const key = `${note.elementId}#${i}`;
+    situations.keys.push(key); situations.hashes.push(textDigest(key)); situations.data.push(...vectorOf(state));
+    situations.rows.push({ action, value, cell, goal: r.goal, run: r.run, flight: r.flight, end: r.end });
+  });
+}
+notes.forEach(remembered);
 const sequences = new Map();
 const decode = (r) => JSON.parse(new TextDecoder().decode(r.payload));
 
 async function handle(m) {
   if (m.op === 'note') {
-    const note = { at: Date.now(), run: m.run, actor: m.actor, kind: m.kind, text: String(m.text).slice(0, 3000) };
+    const note = { at: Date.now(), run: m.run, actor: m.actor, kind: m.kind, text: String(m.text).slice(0, 6000) };
     const id = `${m.run}-${note.at}-${notes.length}`;
     // requires binds this record to the exact versions it depends on; OSG refuses a stale one.
     await peers.submit(m.actor, { sessionId: m.run, requestId: id, contextId: CONTEXT, activityId: id,
@@ -48,6 +68,7 @@ async function handle(m) {
     const [item] = (await peers.list({ contextId: CONTEXT, actor: m.actor, activityId: id })).items;
     const stored = { ...note, elementId: item.elementId, version: item.version };
     notes.push(stored);
+    remembered(stored);
     if (m.kind === 'lesson') await remember(store, 'ShuttlePB ground to 200 km orbit', note.text, m.outcome || 'open', ['ShuttlePB']);
     return { elementId: stored.elementId, version: stored.version };
   }
@@ -63,6 +84,13 @@ async function handle(m) {
       return { n, score: words.reduce((a, w) => a + (head.includes(w) ? 4 : 0) + Math.min(3, text.split(w).length - 1), 0) };
     }).filter((h) => h.score > 0).sort((a, b) => b.score - a.score).slice(0, m.n);
     return { items: hits.map(({ n }) => ({ text: n.text, elementId: n.elementId })) };
+  }
+  if (m.op === 'similar') {
+    if (!situations.keys.length) return { items: [] };
+    const index = { model: 'flight-state-1', dimension: 12, keys: situations.keys, hashes: situations.hashes, data: Float32Array.from(situations.data) };
+    const at = new Map(situations.keys.map((k, i) => [k, i]));
+    return { items: nearest(index, vectorOf(m.state), m.n).filter((h) => h.similarity >= m.least)
+      .map((h) => ({ similarity: Math.round(h.similarity * 1e4) / 1e4, ...situations.rows[at.get(h.key)] })) };
   }
   if (m.op === 'compute') {
     const run = await importRun(store, computeAssets, m.name, m.journal);

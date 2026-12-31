@@ -21,12 +21,21 @@ from fractions import Fraction
 from pathlib import Path
 
 import calc
+import foresee
 import predict
 from crew import Crew, MODES, clean_policy, command_line
 
-GOAL = "orbit: low side over 200 km, peak under 990 km, engines off"
-RECORD = "flight3"                 # OSG note kind the reflex table is rebuilt from
-MASTERY = 5                        # live orbit flights from the pad in a row, each after a random disturbance
+GOALS = json.loads((Path(__file__).parent / "goals.json").read_text(encoding="utf-8"))
+NAME = os.environ.get("ORBIT_GOAL") or "earth-orbit"
+AIM = GOALS[NAME]                  # what is flown is a setting: goals.json
+GOAL, LOW, PEAK = AIM["text"], AIM["low_side_km"], AIM["peak_km"]
+MASTERY = AIM["live_successes"]    # live flights from the pad in a row, each after a random disturbance
+predict.RE, predict.GM, predict.LOW_SIDE, predict.CEILING = AIM["radius_m"], AIM["gm"], LOW, AIM["reset_above_km"] * 1e3
+calc.RE, calc.GM, calc.PE_GOAL, calc.AP_LIMIT = AIM["radius_m"], AIM["gm"], LOW * 1e3, PEAK * 1e3
+CIRCULAR = math.sqrt(predict.GM / (predict.RE + LOW * 1e3))
+RECORD = "flight4"                 # OSG note kind the reflex table is rebuilt from
+CALCULATIONS = "calculations" if NAME == "earth-orbit" else f"calculations-{NAME}"
+ALIKE = 0.97                       # similarity from which a past situation counts for the present one
 TERMINAL_DV = 500.0                # m/s: below this the calculated burn and coast points are flown
 TICK, COAST_TICK, DWELL = 0.5, 2.0, 2.0          # simulated seconds
 HEAD = 6                           # options Laya reads at once: her question window is 192 tokens
@@ -69,8 +78,7 @@ def exact(coefficients, x):
 def orbit_inputs(o):
     """Altitude, climb, level orbital speed, mass and fuel of a state."""
     h, fuel = o["alt_m"], o["fuel_kg"]
-    vt = o.get("veast", o.get("hspeed", 0)) + predict.SPIN * (predict.RE + h) / predict.RE
-    return h, o["vspeed"], vt, o.get("mass_kg", predict.EMPTY + fuel), fuel
+    return h, o["vspeed"], predict.level_speed(o), o.get("mass_kg", predict.EMPTY + fuel), fuel
 
 
 def rounded(o):
@@ -83,18 +91,18 @@ def missing(o, f):
     if f.get("escaping"):
         return 10000.0
     peak = f["apoapsis_km"]
-    if peak >= 200:
+    if peak >= LOW:
         dv = 0.0 if f["periapsis_at_least_200km"] else f.get("finishing_burn_m_s", 10000.0)
     else:
         h, _, vt, *_ = orbit_inputs(o)
         at_peak = vt * (predict.RE + h) / (predict.RE + peak * 1000)
-        dv = math.sqrt(2 * 9.2 * (200 - peak) * 1000) + max(0.0, 7790 - at_peak)
-    return dv + 0.3 * max(0.0, peak - 990)              # and the braking a too high peak will cost
+        dv = math.sqrt(2 * predict.GM / predict.RE ** 2 * 0.94 * (LOW - peak) * 1000) + max(0.0, CIRCULAR - at_peak)
+    return dv + 0.3 * max(0.0, peak - PEAK)              # and the braking a too high peak will cost
 
 
 def rating(o, f):
     """How far toward orbit a state is, 0 to 1: the less speed is missing, the higher."""
-    if o["pe_km"] >= 200 and o["ap_km"] < 990:
+    if o["pe_km"] >= LOW and o["ap_km"] < PEAK:
         return 1.0
     return round(min(0.99, 1 - math.sqrt(min(missing(o, f), 10000.0) / 10000.0)), 4)
 
@@ -104,9 +112,20 @@ def phi(o):
     return rating(o, calc.finish(exact, *orbit_inputs(o)))
 
 
+def along(o):
+    """Level speed gained since the pad, m/s: along the path, whichever way it points by now."""
+    return predict.level_speed(o) - predict.SPIN * (predict.RE + o["alt_m"]) / predict.RE
+
+
+def situation(o):
+    """The state as OSG compares it with past ones."""
+    return [round(x, 1) for x in (o["alt_m"] / 1000, o["vspeed"], predict.level_speed(o), min(o["ap_km"], 1e5), o["pe_km"],
+                                  max(0.0, o.get("apt_s", 0)))]
+
+
 def cell(o):
-    values = {"h": o["alt_m"] / 1000, "v": o["vspeed"], "e": o.get("veast", 0), "p": o["ap_km"], "q": o["pe_km"]}
-    if o["ap_km"] >= 195 and o["vspeed"] > 0:
+    values = {"h": o["alt_m"] / 1000, "v": o["vspeed"], "e": along(o), "p": o["ap_km"], "q": o["pe_km"]}
+    if o["ap_km"] >= LOW - 5 and o["vspeed"] > 0:
         values["t"] = o.get("apt_s", 0)
     key = "".join(f"{k}{bisect.bisect_right(EDGES[k], v)}" for k, v in values.items())
     return key + ("g" if o["landed"] else "")
@@ -121,7 +140,10 @@ def action_name(*spec):
 
 
 def policy(name, seconds, obs=None):
+    """The command for System 0. Headings are flown relative to the path, which is east at the pad."""
     main, hover, nose, mode, heading = ACTIONS[name]
+    if obs is not None:
+        heading = round((heading - 90 + predict.track(obs)) % 360, 1)
     return clean_policy({"name": name, "main": main, "hover": hover, "pitch0": nose, "pitch1": nose, "ramp_s": 1,
                          "heading": heading, "mode": MODES.index(mode), "max_s": seconds})
 
@@ -135,6 +157,8 @@ def forecast(obs, name, seconds=60, factors=None):
 class Pilot(Crew):
     def __init__(self, a):
         super().__init__(a)
+        if AIM.get("not_ready"):
+            raise SystemExit(f"{NAME}: {AIM['not_ready']}")
         if not self.laya:
             raise SystemExit("this mode needs System 1 (Laya), and it did not load")
         self.data = Path(a.data)
@@ -146,7 +170,8 @@ class Pilot(Crew):
         self.training, self.trained, self.rows_used, self.mastered = None, 0, 0, False
         self.consult_due, self.pad_flights, self.proofs, self.fresh = False, 0, [], []
         self.calcs = queue.Queue()
-        self.stats = {**self.stats, "osg": 0, "live_flights": 0, "flights": 0, "orbits": 0, "reflex": 0, "laya": 0, "granite": 0, "laya_errors": 0,
+        self.misses = {}                       # how far forecasts were off, per action and height
+        self.stats = {**self.stats, "goal": NAME, "osg": 0, "osg_forecasts": 0, "forecasts_checked": 0, "similar": 0, "live_flights": 0, "flights": 0, "orbits": 0, "reflex": 0, "laya": 0, "granite": 0, "laya_errors": 0,
                       "restores": 0, "trainings": 0, "best_phi": 0.0, "mastered": False, "best_exam_streak": 0}
         self.load_table()
         self.writes = queue.Queue()
@@ -164,12 +189,14 @@ class Pilot(Crew):
     # ---- OSG: the reflex table ---------------------------------------------------------
     def load_table(self):
         """Rebuilt from every flight any earlier run recorded, with every calculation made then."""
-        for n in self.notes("calculations", 10**6):
+        for n in self.notes(CALCULATIONS, 10**6):
             for inputs, result in json.loads(n["text"])["results"]:
                 self.calculated[json.dumps([round(float(x), 3) for x in inputs])] = {"by": "osg", "result": result}
         for n in self.notes(RECORD, 10**6):
             r = json.loads(n["text"])
-            for key, name, ret in r.get("steps", []):
+            if r.get("goal") != NAME:                  # other goals count through similar situations only
+                continue
+            for key, name, ret, *_ in r.get("steps", []):
                 self.learn(key, name, ret)
             for key, name, ret in r.get("earlier", []):
                 self.raise_max(key, name, ret)
@@ -177,7 +204,9 @@ class Pilot(Crew):
         for n in self.notes("action2", 1000):
             r = json.loads(n["text"])
             ACTIONS[r["name"]] = tuple(r["spec"]) if len(r["spec"]) == 5 else (*r["spec"], 90)
-        self.log({"cells_loaded": len(self.table)})
+        for n in self.notes("forecast_error", 1):
+            self.misses = json.loads(n["text"])["errors"]
+        self.log({"cells_loaded": len(self.table), "forecast_errors_loaded": len(self.misses)})
 
     def learn(self, key, name, ret):
         n = self.table.setdefault(key, {}).setdefault(name, [0, 0.0, 0.0])
@@ -211,9 +240,12 @@ class Pilot(Crew):
     def calculator(self):
         """Calculates beside the flight, so a live flight never waits."""
         while True:
-            inputs = self.calcs.get()
+            job = self.calcs.get()
             try:
-                self.finishing("historian", *inputs)
+                if isinstance(job, dict):
+                    self.compare(**job)
+                else:
+                    self.finishing("historian", *job)
             except Exception as e:
                 self.log({"calc_error": repr(e)})
             finally:
@@ -233,9 +265,13 @@ class Pilot(Crew):
             return
         with self.lock:
             proofs, self.proofs = self.proofs[:128], self.proofs[128:]
+            proofs = list({p["id"]: p for p in proofs}.values())       # the same calculation can back two burns
             self.batches += 1
             name = f"orbit-{self.a.run[-11:]}-{self.batches}"
-        r = self.osg.ask({"op": "compute", "name": name, "journal": self.pack(proofs)})
+        try:
+            r = self.osg.ask({"op": "compute", "name": name, "journal": self.pack(proofs)})
+        except Exception as e:                          # recorded; the end of a run must not depend on it
+            r = {"error": repr(e)}
         if r.get("ok"):
             self.stats["receipts_stored"] += len(proofs)
         else:
@@ -256,7 +292,7 @@ class Pilot(Crew):
                 if len(self.fresh) < at_least:
                     return
                 batch, self.fresh = self.fresh[:8], self.fresh[8:]
-            self.keep("historian", "calculations", {"method": "orbit-finish-1 (h, climb, level speed, mass, fuel)",
+            self.keep("historian", CALCULATIONS, {"method": "orbit-finish-1 (h, climb, level speed, mass, fuel)",
                                                     "results": batch})
 
     def scored(self, state):
@@ -267,7 +303,7 @@ class Pilot(Crew):
     def burn_plan(self, obs):
         """The finishing burn at the peak. Reused if any agent or earlier run already worked it out."""
         f = self.flight
-        if obs["landed"] or obs["ap_km"] < 195:
+        if obs["landed"] or obs["ap_km"] < LOW - 5:
             return None
         old = f.get("burn")
         if f.get("asked"):
@@ -291,7 +327,7 @@ class Pilot(Crew):
 
     def suggest(self, obs):
         """Near orbit: what the calculation says to do now, else None."""
-        if obs["pe_km"] >= 200 and obs["ap_km"] >= 990:      # in orbit but too high: brake while still low
+        if obs["pe_km"] >= LOW and obs["ap_km"] >= PEAK:      # in orbit but too high: brake while still low
             pet, period = obs.get("pet_s", 0), obs.get("period_s", 0)
             low = obs["alt_m"] < 400000 or pet < 30 or period - pet < 30
             return "retro" if low else "coast"
@@ -299,7 +335,7 @@ class Pilot(Crew):
         if not plan or plan["result"].get("escaping"):
             return None
         r, apt, period = plan["result"], obs.get("apt_s", 0), obs.get("period_s", 0)
-        if obs["pe_km"] >= 200:
+        if obs["pe_km"] >= LOW:
             return None
         dv = r.get("finishing_burn_m_s")
         if dv is None or dv > TERMINAL_DV:
@@ -324,9 +360,66 @@ class Pilot(Crew):
             if self.table[key][best][0] >= 2 and tried[best] >= min(1.0, max(here + 0.05, self.best_phi - 0.1)):
                 self.stats["reflex"] += 1
                 return best, "reflex"
-        return self.judge(obs, key, tried, explore), "laya"
+        near = self.alike(obs)
+        if near and not explore:                        # no proof for this very cell: what worked in situations like it
+            best = max(near, key=lambda a: near[a][0])
+            if near[best][1] >= 3 and near[best][0] >= min(1.0, max(here + 0.05, self.best_phi - 0.1)) and best not in tried:
+                self.stats["similar"] += 1
+                return best, "similar"
+        return self.judge(obs, key, tried, explore, near), "laya"
 
-    def judge(self, obs, key, tried, explore):
+    def alike(self, obs):
+        """What OSG holds on situations like this one, of any cell, run and goal: action -> (value, times flown)."""
+        r = self.osg.ask({"op": "similar", "state": situation(obs), "n": 40, "least": ALIKE})
+        found = {}
+        for h in r.get("items", []):
+            if h["action"] in ACTIONS:
+                weight = (h["similarity"] - ALIKE + 0.002) * (1.0 if h["goal"] == NAME else 0.5)
+                found.setdefault(h["action"], []).append((weight, h["value"]))
+        return {a: (sum(w * v for w, v in x) / sum(w for w, _ in x), len(x)) for a, x in found.items()}
+
+    # ---- the forecast, solved with OSG Compute, and how far off it was ------------------------------
+    @staticmethod
+    def regime(spec, alt):
+        return "/".join(str(x) for x in spec) + ("|air" if alt < 30000 else "|thin" if alt < 90000 else "|space")
+
+    def ahead(self, obs, spec, seconds=60, correct=True):
+        """The state after flying spec, from OSG Compute, corrected by what this forecast missed before.
+        What the method does not cover comes from the crew's own model."""
+        f = foresee.fly(self.compute.call, obs, spec, seconds, predict.air_factors(self.air_table), predict.CEILING)
+        if f is None:
+            ACTIONS["probe"] = spec
+            try:
+                return forecast(obs, "probe", seconds, predict.air_factors(self.air_table))
+            finally:
+                del ACTIONS["probe"]
+        self.stats["osg_forecasts"] += 1
+        self.record("osg_compute", "forecast", "pilot", {"tool": "osg_interval", "spec": spec, "seconds": seconds,
+                    "from": situation(obs)}, {k: round(f[k], 1) for k in ("alt_m", "vspeed", "veast", "pe_km", "ap_km")})
+        m = self.misses.get(self.regime(spec, obs["alt_m"]))
+        if correct and m and m[0] >= 5:
+            for key, k in (("alt_m", 1), ("vspeed", 2), ("veast", 3)):
+                f[key] += m[k] / m[0] * f["t"]
+            f["hspeed"] = abs(f["veast"])
+            f["pe_km"], f["ap_km"] = predict.orbit(f["alt_m"], f["vspeed"], f["veast"], f["spin"])
+        return f
+
+    def compare(self, start, spec, seconds, end):
+        """Forecast against flight: the difference per second, added up per action and height."""
+        f = foresee.fly(self.compute.call, start, spec, seconds, predict.air_factors(self.air_table), predict.CEILING)
+        if f is None or f["event"] != "heartbeat":
+            return
+        off = [end["alt_m"] - f["alt_m"], end["vspeed"] - f["vspeed"], predict.level_speed(end) - predict.level_speed(f)]
+        m = self.misses.setdefault(self.regime(spec, start["alt_m"]), [0, 0.0, 0.0, 0.0, 0.0, 0.0])
+        left = abs(off[2] - m[3] / m[0] * seconds) if m[0] >= 5 else abs(off[2])
+        # times, sums per second of height, climb and level speed, then level-speed misses without and with correction
+        m[:] = [m[0] + 1, *(round(a + b / seconds, 4) for a, b in zip(m[1:4], off)), round(m[4] + abs(off[2]), 2),
+                round(m[5] + left, 2)]
+        self.stats["forecasts_checked"] += 1
+        self.record("system1", "forecast_check", "historian", {"spec": spec, "seconds": round(seconds, 1), "alt_m": start["alt_m"]},
+                    {"height_m": round(off[0], 1), "climb": round(off[1], 2), "level": round(off[2], 2)})
+
+    def judge(self, obs, key, tried, explore, near=None):
         here = phi(obs)
         ahead, factors = {}, predict.air_factors(self.air_table)
         for name in list(ACTIONS):
@@ -334,27 +427,39 @@ class Pilot(Crew):
                 ahead[name] = forecast(obs, name, factors=factors)
             except Exception:
                 ahead[name] = None
-        score = {a: (phi(f) - (0.3 if f["event"] in ("hits_ground", "fuel_empty", "too_high") else 0)) if f else -0.3
-                 for a, f in ahead.items()}
-        low, high = min(score.values()), max(score.values())
-        rank = {a: (s - low) / (high - low or 1) for a, s in score.items()}
+        near = self.alike(obs) if near is None else near
+        rate = lambda f: (phi(f) - (0.3 if f["event"] in ("hits_ground", "fuel_empty", "too_high") else 0)) if f else -0.3
+        score = {a: rate(f) for a, f in ahead.items()}
         hopeful = min(1.0, max([here + 0.1, *tried.values()]))         # what an untried action may still give
-        worth = {a: (tried[a] if a in tried else hopeful - 0.05) + 0.12 * rank[a] for a in ACTIONS}
+        guess = lambda a: 0.7 * near[a][0] + 0.3 * (hopeful - 0.05) if a in near else hopeful - 0.05
+
+        def valued():                                                  # what flights showed, then what is forecast
+            low, high = min(score.values()), max(score.values())
+            return {a: (tried[a] if a in tried else guess(a)) + 0.12 * (score[a] - low) / (high - low or 1) for a in ACTIONS}
+        worth = valued()
         ordered = sorted(worth, key=worth.get, reverse=True)
-        must = ["coast", "burn"] if obs["ap_km"] >= 195 else []         # always on the table near the peak
-        must += ["retro"] if obs["ap_km"] >= 900 else []
+        must = ["coast", "burn"] if obs["ap_km"] >= LOW - 5 else []         # always on the table near the peak
+        must += ["retro"] if obs["ap_km"] >= 0.9 * PEAK else []
         options = [a for a in ordered if a not in must][:HEAD - len(must)] + must
         novel = None
         if explore:                                                     # one option nobody has tried here
             fresh = [a for a in ACTIONS if a not in tried and a not in options]
             if fresh:
                 novel = options[HEAD - len(must) - 1] = random.choice(fresh)
+        for a in options:                       # the options on the table are forecast with OSG Compute before the choice
+            try:
+                ahead[a] = self.ahead(obs, ACTIONS[a])
+                score[a] = rate(ahead[a])
+            except Exception as e:
+                self.log({"forecast_error": repr(e), "action": a})
+        worth = valued()
         criteria = {}
         for a in options:
             f, n = ahead[a], self.table.get(key, {}).get(a)
-            text = f"{f['alt_m'] / 1000:.0f}km climb{f['vspeed']:.0f} east{f['veast']:.0f} peak{f['ap_km']:.0f}" if f else "?"
-            criteria[a] = text + (f" flown{n[0]} got{self.value(key, a):.2f}" if n else " new")
-        state = (f"height {obs['alt_m'] / 1000:.1f}km climb {obs['vspeed']:.0f} east {obs.get('veast', 0):.0f} "
+            text = f"{f['alt_m'] / 1000:.0f}km climb{f['vspeed']:.0f} level{along(f):.0f} peak{f['ap_km']:.0f}" if f else "?"
+            criteria[a] = text + (f" flown{n[0]} got{self.value(key, a):.2f}" if n else
+                                  f" like{near[a][1]} got{near[a][0]:.2f}" if a in near else " new")
+        state = (f"height {obs['alt_m'] / 1000:.1f}km climb {obs['vspeed']:.0f} level {along(obs):.0f} "
                  f"peak {obs['ap_km']:.0f}km low {obs['pe_km']:.0f}km fuel {obs['fuel_kg']:.0f} nose {obs['pitch']:.0f}. {GOAL}")
         q = {"a": {"type": "choice", "instructions": "Which action gets closest to orbit? Each shows one minute ahead "
                    "and what flying it here gave before.", "criteria": criteria}}
@@ -391,7 +496,8 @@ class Pilot(Crew):
         state = {k: round(obs.get(k, 0), 1) for k in ("alt_m", "vspeed", "veast", "pitch", "fuel_kg", "ap_km", "pe_km",
                                                       "apt_s")}
         task = (f"Why you are asked: {why}.\nState: {json.dumps(state)}\nTried here (1.0 is orbit; higher is better): "
-                f"{json.dumps(tried)}\nBest progress of any flight: {self.best_phi:.2f}, here: {phi(obs):.2f}.")
+                f"{json.dumps(tried)}\nFlown in similar situations (value, times): "
+                f"{json.dumps({a: [round(v, 2), n] for a, (v, n) in self.alike(obs).items()})}\nBest progress of any flight: {self.best_phi:.2f}, here: {phi(obs):.2f}.")
         tools = ["forecast", "search_osg", "finishing_burn", "compute_schema", "compute", "answer"]
         answer_schema = {"type": "object", "required": ["main", "hover", "nose", "heading", "mode", "lesson"],
             "properties": {"main": {"type": "number"}, "hover": {"type": "number"}, "nose": {"type": "number"},
@@ -422,13 +528,8 @@ class Pilot(Crew):
         try:
             if tool == "forecast":
                 spec = self.spec(args)
-                ACTIONS["probe"] = spec
-                try:
-                    f = forecast(obs, "probe", max(5, min(600, float(args.get("seconds", 60)))),
-                                 predict.air_factors(self.air_table))
-                    self.forecasts.append(phi(f))
-                finally:
-                    del ACTIONS["probe"]
+                f = self.ahead(obs, spec, max(5, min(600, float(args.get("seconds", 60)))))
+                self.forecasts.append(phi(f))
                 result = {k: round(f[k], 1) for k in ("alt_m", "vspeed", "veast", "ap_km", "pe_km", "fuel_kg")}
                 result["event"] = f["event"]
             elif tool == "search_osg":
@@ -455,11 +556,7 @@ class Pilot(Crew):
 
     def adopt(self, obs, key, args):
         spec = self.spec(args)
-        ACTIONS["probe"] = spec
-        try:                                 # an answer its own forecasts speak against is not taken
-            got = phi(forecast(obs, "probe", factors=predict.air_factors(self.air_table)))
-        finally:
-            del ACTIONS["probe"]
+        got = phi(self.ahead(obs, spec))      # an answer its own forecasts speak against is not taken
         floor = max([phi(obs), *(x - 0.02 for x in self.forecasts)])
         if got < floor:
             self.record("system2", "rejected", "commander", {"cell": key, "spec": spec},
@@ -480,7 +577,7 @@ class Pilot(Crew):
     def new_flight(self, obs, start, prefix=()):
         self.flight = {"start": start, "prefix": list(prefix), "steps": [], "t0": obs["t"], "consulted": False,
                        "low_since": None, "changed": obs["t"], "attempt": obs["attempt"], "began": time.time(),
-                       "counts": {k: self.stats[k] for k in ("reflex", "laya", "osg", "granite")}}
+                       "counts": {k: self.stats[k] for k in ("reflex", "similar", "laya", "osg", "granite")}}
         self.held = None
         exam = start == "pad" and self.stats["orbits"] > 0
         self.pad_flights += start == "pad"
@@ -521,23 +618,37 @@ class Pilot(Crew):
 
     def step(self, obs, key, name, source, here):
         f = self.flight
-        state = {k: obs[k] for k in ("alt_m", "vspeed", "veast", "hspeed", "fuel_kg", "mass_kg", "pe_km", "ap_km")
-                 if k in obs}
+        state = {k: obs[k] for k in ("alt_m", "vspeed", "veast", "hspeed", "fuel_kg", "mass_kg", "pe_km", "ap_km",
+                                     "pitch", "landed", "orb_speed", "vnorth", "lat", "apt_s") if k in obs}
+        self.check_forecast(state, obs["t"])
         self.calcs.put(rounded(state))              # its score, for the learning after the flight
         f["steps"].append({"key": key, "name": name, "source": source, "peak": here, "save": obs.get("save"),
-                           "state": state,
-                           "seen": {k: obs.get(k, 0) for k in ("alt_m", "vspeed", "veast", "pitch", "fuel_kg", "ap_km")}})
+                           "state": state, "t": obs["t"], "spec": ACTIONS[name],
+                           "seen": {k: obs[k] for k in ("alt_m", "vspeed", "veast", "hspeed", "pitch", "fuel_kg", "ap_km", "pe_km",
+                                                        "orb_speed", "vnorth", "lat", "apt_s") if k in obs}})
         f["changed"] = obs["t"]
         if name != self.held:
             self.record("system0", "command", source, obs, {"action": name, "cell": key})
         self.held = name
 
+    def check_forecast(self, state, t):
+        """The action that ends here: was the ship where the forecast put it?"""
+        old = self.flight["steps"][-1] if self.flight["steps"] else None
+        if old and 3 <= t - old["t"] <= 160 and not old["state"].get("landed") and not state.get("landed"):
+            self.calcs.put({"start": old["state"], "spec": old["spec"], "seconds": t - old["t"], "end": state})
+
+    def warp(self, obs, name):
+        """Time acceleration, as a player uses it on a long coast. The plugin refuses it with an engine on or in the air."""
+        far = min(x for x in (obs.get("apt_s", 0), obs.get("pet_s", 1e9)) if x >= 0) > 5 * AIM["time_acceleration"]
+        return AIM["time_acceleration"] if name == "coast" and obs["alt_m"] > 200000 and far else 1
+
     def command(self, obs, name):
-        return policy(name, COAST_TICK if name == "coast" and obs["alt_m"] > 100000 else TICK)
+        self.speed = self.warp(obs, name)
+        return policy(name, COAST_TICK * self.speed if name == "coast" and obs["alt_m"] > 100000 else TICK, obs)
 
     def ended(self, obs):
         f = self.flight
-        if obs["pe_km"] >= 200 and obs["ap_km"] < 990:
+        if obs["pe_km"] >= LOW and obs["ap_km"] < PEAK:
             return "orbit"
         if obs["vspeed"] < -300 and obs["alt_m"] < 60000 and obs["pe_km"] < 0:
             return "falling"
@@ -558,6 +669,9 @@ class Pilot(Crew):
         steps = f["steps"]
         if not steps:
             return
+        self.flight = f
+        self.check_forecast(last, last["t"])
+        self.flight = None
         self.calcs.put(rounded(last))
         self.calcs.join()
         final = 1.0 + 0.2 * last["fuel_kg"] / 750 if orbit else 0.0
@@ -568,9 +682,9 @@ class Pilot(Crew):
             penalty = 0.1 if not orbit and i >= len(steps) - 3 else 0.0
             returns[i] = round(0.5 * best + 0.5 * max(after[i], final) - penalty, 3)
         score = round(max(final, max(s["peak"] for s in steps)), 3)
-        rows = [[s["key"], s["name"], r] for s, r in zip(steps, returns)]
+        rows = [[s["key"], s["name"], r, situation(s["state"])] for s, r in zip(steps, returns)]
         for row in rows:
-            self.learn(*row)
+            self.learn(*row[:3])
         earlier = [[s["key"], s["name"], score] for s in f["prefix"]]
         for row in earlier:
             self.raise_max(*row)
@@ -601,15 +715,17 @@ class Pilot(Crew):
                    "sim_per_s": round((last["t"] - f["t0"]) / max(1e-3, time.time() - f["wall"]), 2),
                    "slowest_reply_s": round(f["slowest"], 2), "closest_missing_m_s": round(10000 * (1 - min(score, 1)) ** 2),
                    "alt_km": round(last["alt_m"] / 1000, 1), "ap_km": round(last["ap_km"]),
-                   "east": round(last.get("veast", 0)), "pe_km": round(last["pe_km"]), "fuel": round(last["fuel_kg"]),
+                   "east": round(along(last)), "pe_km": round(last["pe_km"]), "fuel": round(last["fuel_kg"]),
                    "cells": len(self.table), "trainings": self.stats["trainings"],
                    "seconds": round(time.time() - f["began"], 1), "minutes": round((time.time() - self.started) / 60, 1)}
         with open(self.out / "flights.jsonl", "a") as out:
             out.write(json.dumps(summary) + "\n")
         print(json.dumps(summary), flush=True)
-        head = {"run": self.a.run, "flight": self.stats["flights"], "end": why, "score": score}
-        for i in range(0, max(len(rows), len(earlier)), 60):       # one OSG record holds about 3000 characters
-            self.keep("historian", RECORD, {**head, "steps": rows[i:i + 60], "earlier": earlier[i:i + 60]})
+        if self.misses:
+            self.keep("historian", "forecast_error", {"method": "foresee-1", "errors": self.misses})
+        head = {"run": self.a.run, "goal": NAME, "flight": self.stats["flights"], "end": why, "score": score}
+        for i in range(0, max(len(rows), len(earlier)), 35):       # one OSG record holds 6000 characters
+            self.keep("historian", RECORD, {**head, "steps": rows[i:i + 35], "earlier": earlier[i:i + 35]})
         self.repeats = self.repeats + 1 if why == self.last_end else 1            # the same failure again and again
         self.last_end = why
         self.consult_due = not orbit and (self.consult_due or self.repeats % 4 == 0)
@@ -638,9 +754,7 @@ class Pilot(Crew):
             index = usable[random.randint(int(0.4 * at), max(int(0.4 * at), int(0.9 * at)))]     # where it can still change
             step = saves[index]
             if self.asked.get(step["key"], 0) < 3:
-                seen = {**step["seen"], "pe_km": predict.orbit(step["seen"]["alt_m"], step["seen"]["vspeed"],
-                                                               step["seen"]["veast"])[0],
-                        "landed": 0, "hspeed": abs(step["seen"]["veast"])}
+                seen = {**step["seen"], "landed": 0}
                 advised = self.consult(seen, step["key"], "the same failure keeps repeating after this state")
                 if advised:
                     self.advice[step["key"]] = advised
@@ -651,7 +765,7 @@ class Pilot(Crew):
         (self.io / "restore.txt").write_text(" ".join([str(obs["seq"]), str(kind), *(repr(float(x)) for x in save)]))
 
     def send(self, seq, p):
-        live = " 1" if self.flight and self.flight["live"] else " 0"
+        live = f" {int(bool(self.flight and self.flight['live']))} {getattr(self, 'speed', 1) if self.flight else 1}"
         (self.io / "cmd.tmp").write_text(command_line(seq, p) + live)
         end = time.time() + 30
         while True:                                 # the plugin may hold the old file for a moment
