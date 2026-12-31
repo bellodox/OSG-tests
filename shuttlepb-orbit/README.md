@@ -12,13 +12,13 @@ copy its `Flights` and `Scenarios` folders into the simulator folder and start a
 
 ## Calculations (OSG Compute)
 
-Every agent has its own OSG Compute server (`osg_interval`, exact rationals, `crew/calc.py`).
+All agents use one shared OSG Compute server (`osg_interval`, exact rationals, `crew/calc.py`). Every result is stored in OSG Multi, for this run, later runs and other agent setups.
 
-- Choosing a plan: for every value choice of a plan, the four servers calculate in parallel where the forecast ends: apoapsis, finishing burn, fuel left. This decides which choice flies.
+- Choosing a plan: for every value choice of a plan, the agents calculate where the forecast ends: apoapsis, finishing burn, fuel left. This decides which choice flies.
 - Before a plan: the navigator calculates from the live instruments, the historian what earlier flights still lacked; the commander gets both.
 - In flight: when a short finishing burn is due, the crew gets a warning with its size.
 
-- Physics check of flown data: the engineer's server checks each telemetry step (`osg_cert_check`, `plausibility_step`, `crew/physics.py`). Steps that gravity and the engines do not explain show where the air still acts, and how strongly.
+- Physics check of flown data: the engineer checks each telemetry step (`osg_cert_check`, `plausibility_step`, `crew/physics.py`). Steps that gravity and the engines do not explain show where the air still acts, and how strongly.
 
 The forecast that produces each end state is plain Python (`crew/predict.py`). Compute evaluates formulas and checks flown steps; it has no flight simulator.
 
@@ -79,3 +79,18 @@ orbit; or goes above 1000 km.
 ## Crew run
 Workflow `orbit-run` runs on manual dispatch, or when `runtime/`, `trigger` or the workflow
 changes on branch `orbit-test`. A push runs the full test: 335 crew minutes, stopping at orbit, with the OSG data kept between restarts and runs.
+
+## Knowledge for later runs and other setups
+
+The OSG store is committed to `data/` after every run. During a flight, the commander gets from it: what any earlier flight did in a similar situation, the lessons OSG retrieves for the problem, and the best plans of all runs. The forecast uses the measured drag and lift.
+
+| Record | Content |
+|---|---|
+| `calculation` | exact finishing burn from a state (altitude, climb, eastward speed, mass, fuel) |
+| `air_model` | drag and lift the simulator reported against the forecast model, per 5 km band |
+| `evidence` | each flown stage: command, state before and after, outcome |
+| `plan`, `flight`, `lesson` | flight plans, what each reached, what failed |
+| compute runs `orbit-*` | OSG Compute receipts, verified again by OSG Multi on import |
+| telemetry streams | full flown trajectories |
+
+Another setup reads them with `node crew/osg_bridge.mjs <osg-multi dir> data/multi` (one JSON request per line, e.g. `{"op":"notes","kind":"air_model","limit":1}`). Compute runs are read with OSG Multi's `verifyRuns`, `exportRun` and `findExactReceipts`, with `openAssets("data/multi")`.

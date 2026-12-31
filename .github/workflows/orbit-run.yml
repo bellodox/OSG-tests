@@ -63,8 +63,6 @@ jobs:
           if (Test-Path "$keep/samples.jsonl") { tar -czf "$keep/samples.jsonl.tar.gz" -C $keep samples.jsonl; Remove-Item "$keep/samples.jsonl" }
           if (Test-Path out/calls.jsonl) { python shuttlepb-orbit/crew/pack.py out/calls.jsonl $keep }
           foreach ($f in 'llama.err.txt', 'llama.out.txt') { if (Test-Path "out/$f") { Copy-Item "out/$f" $keep } }
-          if (Test-Path out/calls.jsonl) { python shuttlepb-orbit/crew/pack.py out/calls.jsonl $keep }
-          foreach ($f in 'llama.err.txt', 'llama.out.txt') { if (Test-Path "out/$f") { Copy-Item "out/$f" $keep } }
           if (Test-Path out/replay) { tar -czf "$keep/replay.tar.gz" -C out replay }
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

@@ -8,8 +8,9 @@ stage ends unexpectedly. System 2 is Granite behind llama-server: the commander-
 flight plan with ranges for the values it is unsure of. Navigator, engineer and historian are OSG
 lookups and calculations; one of them thinks with Granite only when a plan misses orbit on paper.
 Calculations carry the rest: predict.py tries the values inside those ranges, every agent's own OSG
-Compute server bounds a share of the chosen flight, and drag is recalibrated from each real flight.
-OSG Multi keeps knowledge, manual, policies, plans, predictions, evidence, calibration and lessons.
+Compute server bounds a share of the chosen flight, and the drag and lift the simulator
+reports in flight calibrate the forecast.
+OSG Multi keeps knowledge, manual, policies, plans, predictions, evidence, air measurements and lessons.
 Predictions are never evidence: only the simulator decides."""
 import argparse, itertools, json, math, os, re, subprocess, sys, threading, time, urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -43,7 +44,8 @@ While a stage flies, the instruments are checked every 20 s (60 s when coasting)
 you are asked for a new plan from that moment, as often as needed.
 The flight restarts on the pad, with all knowledge kept, when the ship tips over, hits the ground
 over 10 m/s, lands again after 60 s, empties its tanks out of orbit, or passes 1000 km.
-`osg_compute` in your input is calculated exactly from the instruments: the apoapsis you are heading
+`similar_past` is what earlier flights did from a situation like yours and what it gained;
+`lessons` are from OSG. `osg_compute` in your input is calculated exactly from the instruments: the apoapsis you are heading
 to, the speed still to add there to reach orbit, its fuel and burn time, and when to start it. Its
 `physics` part tells from flown steps up to which altitude the air still pushed on the ship."""
 
@@ -177,6 +179,14 @@ def http_json(url, body, timeout):
         return json.load(r)
 
 
+KNOWLEDGE = """Stored in OSG Multi, context shuttlepb/knowledge, for any later run or agent setup.
+calculation: exact finishing burn from a state [altitude m, climb m/s, eastward inertial m/s, mass kg, fuel kg].
+air_model: per 5 km band [drag read, drag model, lift read, lift model, samples] in newtons.
+evidence: a flown stage: what was commanded (did), state before and after, how it ended.
+plan, flight: flight plans and the best apoapsis/periapsis each reached. lesson, physics, manual: as named.
+Compute receipts: compute runs orbit-*. Flown trajectories: telemetry streams."""
+
+
 class Record:
     """The full log: every call of System 0, 1, 2 and OSG with its complete input and output."""
     def __init__(self, path):
@@ -273,14 +283,21 @@ class Crew:
         self.lock = threading.Lock()
         print("OSG notes carried in:", ready["notes"], flush=True)
         (Path(a.data) / "compute").mkdir(parents=True, exist_ok=True)
-        self.compute = {n: Compute(Path(a.compute), Path(a.data) / "compute" / f"{n}.sqlite")
-                        for n in [*ROLES, "commander"]}
+        # One OSG Compute server for all agents: its query cache and receipt index are common to them.
+        self.compute = Compute(Path(a.compute), Path(a.data) / "compute" / "shared.sqlite")
         self.laya = None
         try:
             import laya
             self.laya = laya.load("convaiinnovations/laya-multilingual")
         except Exception as e:                      # recorded, never silent
             self.log({"laya_error": repr(e)})
+        for n in self.notes("physics", 1):
+            self.air = json.loads(n["text"])
+        self.calculated = {}             # inputs -> result, shared by all agents and kept in OSG
+        for n in self.notes("calculation", 10**6):
+            c = json.loads(n["text"])
+            if isinstance(c["inputs_h_vr_vt_mass_fuel"], list):
+                self.calculated[json.dumps(c["inputs_h_vr_vt_mass_fuel"])] = {"by": c["by"], "result": c["result"]}
         self.sample_offset = 0
         self.running = None            # (policy record, observation at its start)
         self.plan = None               # {"record", "values", "policies", "ends", "stage", "from"}
@@ -290,13 +307,19 @@ class Crew:
         self.planned_t = -1e9          # sim time of the last plan made in the air
         self.coasting = None           # problem waiting for the ship to move before planning again
         self.flights = {}              # plan id -> flown value choices this run
-        self.drag = 1.0
-        for c in self.notes("calibration", 1):
-            self.drag = json.loads(c["text"])["drag"]
+        self.air_table = {}              # measured drag and lift by altitude, from all flights
+        for n in self.notes("air_model", 1):
+            self.air_table = json.loads(n["text"])
+        self.air_unsaved = 0
+        sys.path.insert(0, str(Path(a.compute).resolve()))
+        from compute6 import pack                          # the runtime's own receipt journal format
+        self.pack, self.receipts, self.batches = pack, {}, 0
+        if not self.notes("knowledge_index", 1):
+            self.note("harness", "knowledge_index", KNOWLEDGE)
         self.stats = {"decisions": 0, "system1_calls": 0, "system1_choices": 0, "escalations": 0,
                       "model_calls": 0, "empty_replies": 0, "tool_calls": 0, "tool_errors": 0,
                       "plans_created": 0, "second_opinions": 0, "system1_seconds": 0.0, "refinements": 0, "predicted_flights": 0,
-                      "restarts": 0, "warnings": 0, "checks": 0, "best_alt_m": 0, "best_pe_km": -1e9, "orbit": False}
+                      "restarts": 0, "warnings": 0, "checks": 0, "calculations_reused": 0, "receipts_stored": 0, "best_alt_m": 0, "best_pe_km": -1e9, "orbit": False}
         # Add whatever the OSG store does not hold yet, so new knowledge reaches a store that has old runs.
         known = {n["text"] for n in self.notes("knowledge", 100)}
         for fact in json.loads((here.parent / "knowledge.json").read_text(encoding="utf-8")):
@@ -388,6 +411,7 @@ class Crew:
             end = json.loads(lines[-1])
         evidence = {"policy": policy["name"], "run": self.a.run, "attempt": start["attempt"],
                     "ended_by": "restart:" + obs["restart"] if restarted else obs["event"],
+                    "did": {k: policy[k] for k in ("mode", "pitch0", "pitch1", "main", "hover", "max_s") if k in policy},
                     "from": brief(start), "to": brief(end)}
         requires = [{"elementId": policy["elementId"], "version": policy["version"]}] if "elementId" in policy else []
         self.note("harness", "evidence", json.dumps(evidence, separators=(",", ":")), requires=requires)
@@ -407,7 +431,11 @@ class Crew:
     def compute_call(self, agent, tool, args):
         """Every OSG Compute call goes through here, so each one is logged."""
         t = time.time()
-        r = self.compute[agent].call(tool, args)
+        r = self.compute.call(tool, args)
+        if tool == "osg_interval" and isinstance(r, dict) and r.get("receipt"):
+            with self.lock:
+                self.receipts[r["receipt"]["id"]] = r["receipt"]
+            self.keep_receipts(128)
         self.record("compute", tool, agent, args, r, round(time.time() - t, 4))
         with self.lock:
             self.stats["tool_calls"] += 1
@@ -415,8 +443,34 @@ class Crew:
                 self.stats["tool_errors"] += 1
         return r
 
+    def keep_receipts(self, at_least=1):
+        """OSG Multi checks the receipts itself and stores them as compute runs (at most 128 each)."""
+        with self.lock:
+            if len(self.receipts) < at_least:
+                return
+            batch = list(self.receipts.values())[:128]
+            for r in batch:
+                del self.receipts[r["id"]]
+            self.batches += 1
+            name = f"orbit-{self.a.run[-11:]}-{self.batches}"
+        r = self.osg.ask({"op": "compute", "name": name, "journal": self.pack(batch)})
+        if r.get("ok"):
+            self.stats["receipts_stored"] += len(batch)
+        else:
+            self.log({"osg_error": r.get("error")})
+
     def finishing(self, agent, h, vr, vt, mass, fuel):
-        """calc.finish with `agent`'s OSG Compute server doing the arithmetic."""
+        """calc.finish on the shared OSG Compute server. A result any agent already has, in this run or
+        an earlier one, is taken over; every new one goes into OSG for later runs and other setups."""
+        inputs = [round(float(x), 3) for x in (h, vr, vt, mass, fuel)]
+        key, receipts = json.dumps(inputs), []
+        known = self.calculated.get(key)
+        if known:
+            self.record("osg_shared", "reuse", agent, {"inputs": inputs, "calculated_by": known["by"]}, known["result"])
+            with self.lock:
+                self.stats["calculations_reused"] += 1
+            return dict(known["result"])
+
         def ev(coefficients, x):
             pair = lambda v: [str(v.numerator), str(v.denominator)]
             r = self.compute_call(agent, "osg_interval", {"coefficients": [pair(Fraction(c)) for c in coefficients],
@@ -426,8 +480,17 @@ class Crew:
             except (KeyError, TypeError):            # recorded; the flight must not stop over one call
                 self.log({"compute_error": r, "evaluated": "locally"})
                 return sum(Fraction(c) * Fraction(x) ** i for i, c in enumerate(coefficients))
+            receipts.append(r["receipt"]["id"])
             return Fraction(int(low[0]), int(low[1]))
-        return calc.finish(ev, h, vr, vt, mass, fuel)
+        result = calc.finish(ev, *inputs)
+        self.calculated[key] = {"by": agent, "result": result}
+        self.publish(agent, inputs, result, receipts[-2:])
+        return dict(result)
+
+    def publish(self, agent, inputs, result, receipts=()):
+        self.note(agent, "calculation", json.dumps({"by": agent, "method": "orbit-finish-1", "inputs_h_vr_vt_mass_fuel": inputs,
+                                                    "result": result, "receipts": list(receipts)},
+                                                   separators=(",", ":")))
 
     def finishing_from(self, agent, state):
         """The same from an observation or a forecast state: orbital speed split into climb and level."""
@@ -436,15 +499,16 @@ class Crew:
             vt = math.sqrt(max(0.0, state["orb_speed"] ** 2 - vr ** 2))
         else:
             vt = state.get("veast", state["hspeed"]) + predict.SPIN * (predict.RE + h) / predict.RE
-        return self.finishing(agent, h, vr, vt, state.get("mass_kg", predict.EMPTY + state["fuel_kg"]), state["fuel_kg"])
+        return self.finishing(agent, h, vr, vt, state.get("mass_kg", predict.EMPTY + state["fuel_kg"]),
+                              state["fuel_kg"])
 
     def rehearse(self, plan, obs):
-        """Forecast every value choice inside the plan's own bounds; the four agents' OSG Compute
-        servers calculate in parallel where each one ends up. Best not yet flown first."""
+        """Forecast every value choice inside the plan's own bounds; the four agents share out the
+        calculation of where each one ends up on the common OSG Compute server. Best not yet flown first."""
         flown = [f["values"] for f in plan.get("flown", [])] + self.flights.get(plan["id"], [])
         flights = []
         for values in variants(plan):
-            ends, path = predict.fly(to_policies(plan, values), obs, self.drag)
+            ends, path = predict.fly(to_policies(plan, values), obs, predict.air_factors(self.air_table))
             self.stats["predicted_flights"] += 1
             if values not in flown:
                 flights.append((values, ends, path))
@@ -486,23 +550,30 @@ class Crew:
         ids = [r["receipt"]["id"] for r in group if isinstance(r, dict) and isinstance(r.get("receipt"), dict)]
         return {"bounded_segments": len(group) - len(bad), "receipts": ids[:4]}
 
-    def calibrate(self, attempt):
-        """Fit drag so the forecast of the flown stages matches the telemetry in OSG."""
-        if not self.plan or not self.plan["log"]:
-            return
-        start, seen = self.plan["from"], self.plan["log"]
-        policies = self.plan["policies"][:len(seen)]
+    def similar(self, obs):
+        """What any flight, in any run, did from a situation like this one, and what came of it."""
+        scale = {"alt_m": 5000, "vspeed": 100, "veast": 500, "fuel_kg": 150}
+        found = []
+        for n in self.notes("evidence", 1000):
+            e = json.loads(n["text"])
+            a, b = e["from"], e["to"]
+            if any(a.get(k) is None for k in scale) or "did" not in e or a.get("landed") != obs.get("landed"):
+                continue
+            far = sum(((a[k] - (obs.get(k) or 0)) / v) ** 2 for k, v in scale.items())
+            if far < 8:
+                found.append({"did": e["did"], "from_alt_km": round(a["alt_m"] / 1000, 1),
+                              "gained_ap_km": round((b.get("ap_km") or 0) - (a.get("ap_km") or 0), 1),
+                              "gained_east_m_s": round((b.get("veast") or 0) - a["veast"]),
+                              "fuel_used_kg": round(a["fuel_kg"] - (b.get("fuel_kg") or 0)),
+                              "ended_by": e["ended_by"]})
+        best = sorted(found, key=lambda x: -(x["gained_ap_km"] + x["gained_east_m_s"] / 10))[:3]
+        failed = [x for x in found if x["ended_by"].startswith("restart")][-2:]
+        return {"matches": len(found), "best": best, "failed": [x for x in failed if x not in best]} if found else None
 
-        def miss(drag):
-            ends, _ = predict.fly(policies, start, drag)
-            return sum(abs(e["ap_km"] - o["ap_km"]) + abs(e["veast"] - o.get("veast", o["hspeed"])) / 10 for e, o in zip(ends, seen))
-        scores = {d: miss(d) for d in (1.0, 0.9, 1.1, 0.8, 1.2, 0.7, 1.35, 0.6, 1.5, 1.75, 2.0)}
-        if max(scores.values()) - min(scores.values()) < 0.5:
-            return                                           # this flight says nothing about drag
-        best = min(scores, key=scores.get)
-        self.drag = best
-        self.note("engineer", "calibration", json.dumps(
-            {"drag": best, "attempt": attempt, "mismatch": round(scores[best], 2), "stages": len(seen)}))
+    def lessons(self, query):
+        """OSG's own ranked retrieval over the lessons of all runs, within a token budget."""
+        r = self.osg.ask({"op": "context", "query": query, "tokens": 300})
+        return r.get("lessons") or None
 
     # ---- System 1 -------------------------------------------------------------
     def system1(self, state, instructions, criteria):
@@ -539,6 +610,7 @@ class Crew:
                    "policies": "plans flown so far and how they ended",
                    "lessons": "lessons from failed flights",
                    "knowledge": "vehicle facts and measurements",
+                   "calculations": "what any agent calculated with OSG Compute, and where the air acted on flown steps",
                    "manual": "a section of the full simulator manual"}
         what = self.system1({"role": ROLES.get(agent, "commander pilot"), "telemetry": json.dumps(brief(obs))},
                             "Which record does `role` most need to judge `telemetry`?", options) or "policies"
@@ -547,6 +619,8 @@ class Crew:
             data = [brief(s) for s in r.get("samples", [])[::-1][::10][::-1]]
         elif what == "events":
             data = [brief(s) for s in self.osg.ask({"op": "events", "n": 8}).get("events", [])]
+        elif what == "calculations":
+            data = [n["text"][:400] for k in ("calculation", "physics") for n in self.notes(k, 4 if k == "calculation" else 1)]
         elif what == "manual":
             data = self.handbook(agent, problem)
         elif what == "policies":
@@ -606,6 +680,8 @@ class Crew:
                 if self.last_sample and self.last_sample["attempt"] == s["attempt"]:
                     self.unchecked.append((self.last_sample, s))
                 self.last_sample = s
+            self.air_unsaved += predict.measure(self.air_table, samples)
+            self.save_air(60)
             for i in range(0, len(samples), 1000):
                 r = self.osg.ask({"op": "telemetry", "run": self.a.run, "attempt": attempt,
                                   "samples": samples[i:i + 1000]})
@@ -637,10 +713,13 @@ class Crew:
             here["start_burn_at_time_to_apoapsis_s"] = round(here["burn_seconds"] / 2)
             here["how"] = ("coast with engines off until time_to_apoapsis_s is that value, then mode prograde, "
                            "main 1 until periapsis_km 201")
-        if here:
-            self.note("engineer", "finding", json.dumps({"calculated_now": here})[:2900])
         return {"now": here, "earlier_flights": before,
                 "physics": air if air["steps_checked"] else None}
+
+    def save_air(self, at_least):
+        if self.air_unsaved >= at_least:
+            self.air_unsaved = 0
+            self.note("engineer", "air_model", json.dumps(self.air_table, separators=(",", ":")))
 
     def physics(self):
         """Engineer: OSG Compute checks every step flown since the last time. Where gravity and the
@@ -675,7 +754,7 @@ class Crew:
                     "flown": {k: o.get(k) for k in ("alt_m", "veast", "ap_km", "pe_km", "event")}}
                    for i, (e, o) in enumerate(zip(last["ends"], last["log"]))]
         elif name == "engineer":
-            own = {"drag_factor_from_flights": self.drag, "full_main_engine_acceleration_m_s2": {
+            own = {"measured_air_drag_lift_factor_by_alt_km": predict.air_factors(self.air_table), "full_main_engine_acceleration_m_s2": {
                 "now": round(predict.MAIN / obs["mass_kg"], 1), "empty": 60.0},
                 "speed_still_needed_m_s": round(7790 - 408 - obs.get("veast", obs["hspeed"])),
                 "seconds_of_full_main_thrust_for_it": round((obs["mass_kg"] - obs["mass_kg"] / math.exp(
@@ -706,6 +785,7 @@ class Crew:
         with ThreadPoolExecutor(3) as pool:
             found = dict(zip(ROLES, pool.map(lambda n: self.finding(n, obs, attempt, last, problem), ROLES)))
         situation = json.dumps({"now": brief(obs), "problem": problem, "osg_compute": self.calculations(obs),
+                                "similar_past": self.similar(obs), "lessons": self.lessons(problem),
                                 "findings": found}, separators=(",", ":"))[:6000]
         task = (f"{situation}\nYou are the commander and pilot. Write the flight plan that starts from the state in "
                 "`now`. Answer with the plan JSON only.")
@@ -742,9 +822,10 @@ class Crew:
     def start_plan(self, plan, tried, obs):
         """Store forecast and stage policies in OSG, then hand the first stage to System 0."""
         value, values, ends, path, at_end = tried
+        self.publish("commander", {"plan": plan["id"], "values": values}, at_end)
         bounds = self.certify(path)
         self.note("engineer", "prediction", json.dumps({"plan": plan["id"], "values": values, "score": round(value, 1),
-                  "drag": self.drag, "end": ends[-1], "osg_compute": at_end, **bounds}, separators=(",", ":")))
+                  "air_bands": len(predict.air_factors(self.air_table)), "end": ends[-1], "osg_compute": at_end, **bounds}, separators=(",", ":")))
         requires = [{"elementId": plan["elementId"], "version": plan["version"]}] if plan.get("elementId") else []
         policies = []
         for p in to_policies(plan, values):
@@ -770,13 +851,17 @@ class Crew:
         requires = [{"elementId": plan["elementId"], "version": plan["version"]}] if plan.get("elementId") else []
         self.note("historian", "flight", json.dumps(flight, separators=(",", ":")), requires=requires)
         self.log({"flight": flight})
-        self.calibrate(attempt)
+        self.save_air(1)
+        self.keep_receipts()
 
     def next_plan(self, problem, obs, attempt, fresh):
         """Refine a known plan by calculation, or escalate to System 2."""
         if fresh:                                            # on the pad: known plans can be reused
             options = {}
-            for i, p in list(self.plans().items())[-12:]:
+            known = list(self.plans().items())
+            reached = lambda p: max(((f["best_pe_km"], f["best_ap_km"]) for f in p["flown"]), default=(-1e9, -1e9))
+            ranked = sorted(known, key=lambda x: reached(x[1]), reverse=True)[:8]
+            for i, p in dict(ranked + known[-4:]).items():
                 if p.get("on_pad") and len(self.flights.get(i, [])) < 4:
                     tried = self.rehearse(p, obs)
                     if tried and tried[0] > 0:
@@ -961,6 +1046,9 @@ class Crew:
                   f'-> {policy["name"]} ({source})', flush=True)
         self.ingest()
         self.stats["physics"] = self.physics()
+        self.save_air(1)
+        while self.receipts:
+            self.keep_receipts()
         self.stats["osg_notes_total"] = self.osg.ask({"op": "notes", "limit": 1})["total"]
         self.stats["osg_streams"] = self.osg.ask({"op": "streams"}).get("streams")
         (self.out / "summary.json").write_text(json.dumps(self.stats, indent=1))

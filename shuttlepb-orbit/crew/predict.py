@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Prediction tool of the crew: where would this plan go? Point mass over a rotating round Earth,
 with the mass, engines and wing curves from ShuttlePB.cpp. It is a forecast, never evidence: only
-the simulator decides what happened. `drag` is calibrated from flown telemetry."""
+the simulator decides what happened. `factors` scale drag and lift by what flights measured."""
 import math
 
 RE, GM = 6371010.0, 3.986004418e14
@@ -61,11 +61,56 @@ def time_to_apoapsis(h, vu, ve):
     return ((math.pi - (E - e * math.sin(E))) % (2 * math.pi)) * math.sqrt(a ** 3 / GM)
 
 
-def fly(stages, start, drag=1.0):
+def forces(h, vu, ve, pitch):
+    """Model drag and lift in newtons, and dynamic pressure."""
+    v = math.hypot(vu, ve)
+    rho, sound = air(h)
+    q = 0.5 * rho * v * v
+    if v <= 1 or q <= 0.01:
+        return 0.0, 0.0, q
+    aoa = (pitch - math.degrees(math.atan2(vu, ve)) + 180) % 360 - 180
+    x = (aoa + 180) / 10
+    i = min(35, int(x))
+    cl = VLIFT[i] * (1 - (x - i)) + VLIFT[i + 1] * (x - i)
+    w = wave(v / sound)
+    cd = 0.03 + 0.4 * math.sin(math.radians(aoa)) ** 2 + cl * cl / (math.pi * 0.5) + w
+    return q * (2.0 * cd + 1.5 * (0.03 + w)), q * 2.0 * cl, q
+
+
+def band(h):
+    return str(int(max(h, 0) // 5000 * 5))              # 5 km altitude bands
+
+
+def measure(table, samples):
+    """Add flown samples to the measured air table: the simulator's own drag and lift readings
+    against the model's, per altitude band [drag read, drag model, lift read, lift model, samples]."""
+    used = 0
+    for s in samples:
+        if s.get("landed") or "drag_n" not in s:
+            continue
+        d, l, _ = forces(s["alt_m"], s["vspeed"], s.get("veast", s["hspeed"]), s["pitch"])
+        if d < 20:
+            continue
+        row = table.setdefault(band(s["alt_m"]), [0.0, 0.0, 0.0, 0.0, 0])
+        for k, x in enumerate((abs(s["drag_n"]), d, abs(s.get("lift_n", 0.0)), abs(l))):
+            row[k] = round(row[k] + x)
+        row[4] += 1
+        used += 1
+    return used
+
+
+def air_factors(table):
+    """Measured/model ratios for the forecast, where a band has enough samples."""
+    ratio = lambda read, model: min(5.0, max(0.2, read / model)) if model > 200 else 1.0
+    return {b: (ratio(r[0], r[1]), ratio(r[2], r[3])) for b, r in table.items() if r[4] >= 5}
+
+
+def fly(stages, start, factors=None):
     """Fly policies from an observation. Returns the state at each stage end and the path."""
     h, vu, ve = start["alt_m"], start["vspeed"], start.get("veast", start["hspeed"])
     fuel, pitch, landed = start["fuel_kg"], start["pitch"], bool(start["landed"])
     t, ends, path, q = 0.0, [], [], 0.0
+    factors = factors or {}
     for p in stages:
         ts, event = 0.0, None
         mode = int(p.get("mode", 0))
@@ -92,17 +137,10 @@ def fly(stages, start, drag=1.0):
             au = (fm_in * math.sin(th) + fh * up) / mass
             ae = (fm_in * math.cos(th) - fh * math.sin(th) * (1 if up == math.cos(th) else -1)) * side / mass
             v = math.hypot(vu, ve)
-            rho, sound = air(h)
-            q = 0.5 * rho * v * v
-            if v > 1 and q > 0.01:
-                aoa = (pitch - math.degrees(math.atan2(vu, ve)) + 180) % 360 - 180
-                x = (aoa + 180) / 10
-                i = min(35, int(x))
-                cl = VLIFT[i] * (1 - (x - i)) + VLIFT[i + 1] * (x - i)
-                w = wave(v / sound)
-                cd = 0.03 + 0.4 * math.sin(math.radians(aoa)) ** 2 + cl * cl / (math.pi * 0.5) + w
-                d = drag * q * (2.0 * cd + 1.5 * (0.03 + w)) / mass
-                l = q * 2.0 * cl / mass
+            d, l, q = forces(h, vu, ve, pitch)
+            if d or l:
+                kd, kl = factors.get(band(h), (1.0, 1.0))
+                d, l = kd * d / mass, kl * l / mass
                 au += (-d * vu + l * ve) / v
                 ae += (-d * ve - l * vu) / v
             r, vt = RE + h, ve + SPIN * (RE + h) / RE

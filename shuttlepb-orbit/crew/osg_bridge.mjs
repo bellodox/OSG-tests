@@ -10,8 +10,9 @@ import { pathToFileURL } from 'node:url';
 const [multi, dir] = process.argv.slice(2).map((p) => resolve(p));
 const load = (p) => import(pathToFileURL(join(multi, 'dist', p)).href);
 const { openStore } = await load('storage-lance/src/index.js');
+const { openAssets } = await load('storage-lance/src/assets.js');
 const { WorldGraph } = await load('core/src/world.js');
-const { ParticipationGraph, remember } = await load('core/src/index.js');
+const { ParticipationGraph, remember, context, importRun } = await load('core/src/index.js');
 
 await mkdir(join(dir, 'assets'), { recursive: true });
 const assets = {
@@ -19,6 +20,7 @@ const assets = {
   get: (h) => readFile(join(dir, 'assets', h)),
 };
 const store = await openStore(join(dir, 'graph'), true);
+const computeAssets = openAssets(dir);   // OSG's own text assets: compute journals
 const world = await WorldGraph.open(store, assets);
 const peers = new ParticipationGraph(store);
 const CONTEXT = 'shuttlepb/knowledge';
@@ -61,6 +63,14 @@ async function handle(m) {
       return { n, score: words.reduce((a, w) => a + (head.includes(w) ? 4 : 0) + Math.min(3, text.split(w).length - 1), 0) };
     }).filter((h) => h.score > 0).sort((a, b) => b.score - a.score).slice(0, m.n);
     return { items: hits.map(({ n }) => ({ text: n.text, elementId: n.elementId })) };
+  }
+  if (m.op === 'compute') {
+    const run = await importRun(store, computeAssets, m.name, m.journal);
+    return { run: m.name, format: run?.format };
+  }
+  if (m.op === 'context') {
+    const found = await context(store, m.query, m.tokens, async () => false);
+    return { lessons: found.items.map((i) => String(i.data?.value?.decision || '').slice(0, 300)).filter(Boolean).slice(0, 3) };
   }
   if (m.op === 'telemetry') {
     const key = `${m.run}/${m.attempt}`;
