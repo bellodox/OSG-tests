@@ -1,28 +1,40 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Four-agent crew flying one ShuttlePB to orbit through the OrbitCrew plugin.
+"""ShuttlePB crew.
 
-System 0 is the plugin: it flies one policy at a time. System 1 is Laya: it selects what to
-look up in OSG, picks among the applicable policies and escalates what is new. System 2 is
-Granite behind llama-server: on escalation three specialists work in parallel and the
-commander-pilot creates a new policy, which is stored in OSG as a capability record.
-All four use OSG Multi (telemetry, notes, policies, evidence) and their own OSG Compute server.
-"""
-import argparse, json, subprocess, sys, threading, time, urllib.request
+System 0 is the plugin: it flies one policy at a time. System 1 is Laya: it selects what each agent
+looks up in OSG, whom to consult, whether to refine a known plan or escalate, and what to do when a
+stage ends unexpectedly. System 2 is Granite behind llama-server: the commander-pilot creates a whole
+flight plan with ranges for the values it is unsure of. Navigator, engineer and historian are OSG
+lookups and calculations; one of them thinks with Granite only when a plan misses orbit on paper.
+Calculations carry the rest: predict.py tries the values inside those ranges, every agent's own OSG
+Compute server bounds a share of the chosen flight, and drag is recalibrated from each real flight.
+OSG Multi keeps knowledge, manual, policies, plans, predictions, evidence, calibration and lessons.
+Predictions are never evidence: only the simulator decides."""
+import argparse, itertools, json, math, re, subprocess, sys, threading, time, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import predict
+
 MISSION = """MISSION: fly ShuttlePB PB-01 from the pad at Cape Canaveral to an Earth orbit with
-periapsis at least 200 km and engines off. Vehicle: empty 500 kg, full fuel 750 kg, main engine
-30000 N, hover engine 15000 N, exhaust velocity 50000 m/s, wings (air matters below 80 km).
-You do not steer step by step. A POLICY is executed by System 0 until it ends:
-name, why, pitch0 and pitch1 (deg above horizon), ramp_s (time from pitch0 to pitch1),
-heading (90 = east), main 0..1, hover 0..1, max_s (heartbeat), until_alt_m, until_ap_km,
-until_pe_km, max_dynp_pa (all four off when 0), min_vspeed (m/s, ends the policy when climb
-falls below it, -100000 = off), pre_landed (1 only on pad, 0 only airborne), pre_alt_min,
-pre_alt_max (where the policy may start).
-The flight restarts, ship back on the pad with all knowledge kept, when it tips over, hits the
-ground over 10 m/s, lands again after 60 s, empties its tanks out of orbit, or passes 1000 km."""
+periapsis at least 200 km, apoapsis under 990 km and engines off. Vehicle: empty 500 kg, full fuel
+750 kg, main engine 30000 N along the nose, hover engine 15000 N along ship up, exhaust velocity
+50000 m/s, small wings (air matters below 80 km). Heading is held at 90 (east).
+You do not steer step by step. You write a FLIGHT PLAN: 1 to 7 stages flown in order by System 0.
+Stage fields: main 0..1, hover 0..1, pitch0 and pitch1 (degrees above the horizon, -90..90; pitch
+moves from pitch0 to pitch1 over ramp_s seconds), until and value (when the stage ends):
+  altitude_m, apoapsis_km, periapsis_km (reached), time_s (seconds), climb_stops (value 0).
+The flight restarts on the pad, with all knowledge kept, when the ship tips over, hits the ground
+over 10 m/s, lands again after 60 s, empties its tanks out of orbit, or passes 1000 km."""
+
+PLAN_HELP = """Write one plan as JSON. Use "vary" for up to 3 values you are unsure of: give stage
+number (from 1), field (pitch0, pitch1, ramp_s or value) and a low and high bound. OSG calculations
+will try many values inside your bounds, so choose the structure and sensible bounds; do not
+calculate trajectories yourself. Format example only, not a solution:
+{"name":"hop","why":"test","stages":[{"main":0,"hover":1,"pitch0":0,"pitch1":0,"ramp_s":1,
+"until":"altitude_m","value":200},{"main":0,"hover":0,"pitch0":0,"pitch1":0,"ramp_s":1,
+"until":"climb_stops","value":0}],"vary":[{"stage":1,"field":"value","low":100,"high":400}]}"""
 
 ROLES = {
     "navigator": "Track altitude, speeds, apoapsis and periapsis. Say what the next policy must do.",
@@ -30,30 +42,29 @@ ROLES = {
     "historian": "Compare with earlier policies and their outcomes. Say what worked and what failed.",
 }
 
-TOOL_HELP = """You may call one OSG Compute tool: reply with JSON {"tool":..., "args":...}.
-osg_interval gives exact bounds of a polynomial, use it to predict. Example, altitude h0=100 m,
-v=20 m/s, half-acceleration 3 m/s2 over 0..30 s:
-{"tool":"osg_interval","args":{"coefficients":[["100","1"],["20","1"],["3","1"]],"domain":[["0","1"],["30","1"]]}}
-{"tool":"schema","args":{"name":"<tool>"}} returns a tool's input schema.
-End your reply with JSON: a tool call, or {"note":"your advice, under 80 words"}."""
-
-# Primitives only, not a solution: System 2 has to create the ascent.
-SEEDS = [
-    {"name": "lift_off", "why": "hover straight up from the pad", "pitch0": 0, "pitch1": 0, "ramp_s": 1,
-     "heading": 90, "main": 0, "hover": 1, "max_s": 30, "until_alt_m": 200, "pre_landed": 1},
-    {"name": "coast", "why": "engines off, hold 45 degrees", "pitch0": 45, "pitch1": 45, "ramp_s": 1,
-     "heading": 90, "main": 0, "hover": 0, "max_s": 20, "min_vspeed": -50, "pre_landed": 0},
-]
-
 # name: (low, high, default)
 NUMBERS = {"pitch0": (-90, 90, 0), "pitch1": (-90, 90, 0), "ramp_s": (1, 600, 1), "heading": (0, 360, 90),
            "main": (0, 1, 0), "hover": (0, 1, 0), "max_s": (1, 600, 20), "until_alt_m": (0, 1e6, 0),
            "until_ap_km": (0, 990, 0), "until_pe_km": (0, 990, 0), "max_dynp_pa": (0, 1e7, 0),
            "min_vspeed": (-1e5, 1e4, -1e5), "pre_alt_min": (-1e3, 1e6, -1e3), "pre_alt_max": (-1e3, 2e6, 2e6)}
-POLICY_SCHEMA = {"type": "object", "required": ["name", "why", *NUMBERS, "pre_landed"], "properties": {
-    "name": {"type": "string", "maxLength": 40}, "why": {"type": "string", "maxLength": 300},
-    "pre_landed": {"type": "integer", "enum": [0, 1]}, **{k: {"type": "number"} for k in NUMBERS}}}
-LIMIT_EVENTS = ("dynp_limit", "vspeed_limit")
+UNTIL = {"altitude_m": ("until_alt_m", "altitude_reached"), "apoapsis_km": ("until_ap_km", "apoapsis_reached"),
+         "periapsis_km": ("until_pe_km", "periapsis_reached"), "climb_stops": ("min_vspeed", "vspeed_limit"),
+         "time_s": ("max_s", "heartbeat")}
+_NUM = {"type": "number"}
+PLAN_SCHEMA = {"type": "object", "required": ["name", "why", "stages", "vary"], "properties": {
+    "name": {"type": "string", "maxLength": 24}, "why": {"type": "string", "maxLength": 160},
+    "stages": {"type": "array", "minItems": 1, "maxItems": 7, "items": {
+        "type": "object", "required": ["main", "hover", "pitch0", "pitch1", "ramp_s", "until", "value"],
+        "properties": {"main": _NUM, "hover": _NUM, "pitch0": _NUM, "pitch1": _NUM, "ramp_s": _NUM,
+                       "until": {"type": "string", "enum": list(UNTIL)}, "value": _NUM}}},
+    "vary": {"type": "array", "maxItems": 3, "items": {
+        "type": "object", "required": ["stage", "field", "low", "high"],
+        "properties": {"stage": {"type": "integer"}, "field": {"type": "string", "enum": ["pitch0", "pitch1", "ramp_s", "value"]},
+                       "low": _NUM, "high": _NUM}}}}}
+
+
+THINK = 300          # matches --reasoning-budget in run.ps1
+AGENTS = [*ROLES, "commander"]
 
 
 def clean_policy(raw):
@@ -66,15 +77,40 @@ def clean_policy(raw):
     return p
 
 
-def applicable(p, obs):
-    """Host-side precondition filter: exact rules, no model."""
-    if p.get("pre_landed") is not None and p["pre_landed"] != obs["landed"]:
-        return False
-    if not p["pre_alt_min"] <= obs["alt_m"] <= p["pre_alt_max"]:
-        return False
-    return not ((p["until_alt_m"] and obs["alt_m"] >= p["until_alt_m"]) or
-                (p["until_ap_km"] and obs["ap_km"] >= p["until_ap_km"]) or
-                (p["until_pe_km"] and obs["pe_km"] >= p["until_pe_km"]))
+def clean_plan(raw):
+    """Bounded plan from a model reply, or None."""
+    num = lambda v, d=0.0: float(v) if isinstance(v, (int, float)) and math.isfinite(v) else d
+    stages = [x for x in raw.get("stages") or [] if isinstance(x, dict) and x.get("until") in UNTIL][:7]
+    if not stages:
+        return None
+    stages = [{**{k: round(num(x.get(k)), 3) for k in ("main", "hover", "pitch0", "pitch1", "ramp_s", "value")},
+               "until": x["until"]} for x in stages]
+    vary = [{"stage": int(v["stage"]), "field": v["field"], "low": min(num(v.get("low")), num(v.get("high"))),
+             "high": max(num(v.get("low")), num(v.get("high")))}
+            for v in raw.get("vary") or [] if isinstance(v, dict) and isinstance(v.get("stage"), int)
+            and 1 <= v["stage"] <= len(stages) and v.get("field") in ("pitch0", "pitch1", "ramp_s", "value")][:3]
+    return {"name": str(raw.get("name") or "plan")[:24], "why": str(raw.get("why") or "")[:160],
+            "stages": stages, "vary": vary}
+
+
+def to_policies(plan, values):
+    """The plan's stages as System 0 policies, with one choice of the varied values."""
+    stages = [dict(x) for x in plan["stages"]]
+    for v, value in zip(plan["vary"], values):
+        stages[v["stage"] - 1][v["field"]] = value
+    out = []
+    for i, x in enumerate(stages, 1):
+        field, event = UNTIL[x["until"]]
+        raw = {**x, "name": f'{plan["id"]}.s{i}', "why": plan["why"], "max_s": 600}
+        raw[field] = 0 if x["until"] == "climb_stops" else x["value"]
+        out.append({**clean_policy(raw), "expected": event})
+    return out
+
+
+def variants(plan):
+    n = {0: 1, 1: 15, 2: 9, 3: 6}[len(plan["vary"])]
+    axes = [[round(v["low"] + (v["high"] - v["low"]) * i / (n - 1), 3) for i in range(n)] for v in plan["vary"]]
+    return [list(x) for x in itertools.product(*axes)]
 
 
 def command_line(seq, p):
@@ -176,11 +212,17 @@ class Crew:
         except Exception as e:                      # recorded, never silent
             self.log({"laya_error": repr(e)})
         self.sample_offset = 0
-        self.receipts = []
         self.running = None            # (policy record, observation at its start)
-        self.repeats = 0
+        self.plan = None               # {"record", "values", "policies", "ends", "stage", "from"}
+        self.replans = 0               # plans made in mid-air during this attempt
+        self.abandoned = False
+        self.flights = {}              # plan id -> flown value choices this run
+        self.drag = 1.0
+        for c in self.notes("calibration", 1):
+            self.drag = json.loads(c["text"])["drag"]
         self.stats = {"decisions": 0, "system1_calls": 0, "system1_choices": 0, "escalations": 0,
-                      "model_calls": 0, "tool_calls": 0, "tool_errors": 0, "policies_created": 0,
+                      "model_calls": 0, "empty_replies": 0, "tool_calls": 0, "tool_errors": 0,
+                      "plans_created": 0, "second_opinions": 0, "system1_seconds": 0.0, "refinements": 0, "predicted_flights": 0,
                       "restarts": 0, "best_alt_m": 0, "best_pe_km": -1e9, "orbit": False}
         if not self.osg.ask({"op": "notes", "kind": "knowledge", "limit": 1})["items"]:
             for fact in json.loads((here.parent / "knowledge.json").read_text(encoding="utf-8")):
@@ -195,10 +237,10 @@ class Crew:
                         chunk = ""
                     chunk += line + "\n"
                 self.note("harness", "manual", f"## {title}\n{chunk}".strip())
-        have = self.policies()
-        for seed in SEEDS:
-            if seed["name"] not in have:
-                self.publish(clean_policy(seed), "harness")
+        self.seed_manual(here.parent / "simulator-manual.md")
+        # the shared text is read by Granite once, before the first decision
+        self.shared = f"{MISSION}\nFLIGHT MANUAL:\n{self.manual()}\n{PLAN_HELP}"
+        self.llm("Reply with OK.", 4, False)
 
     def log(self, entry):
         with open(self.out / "crew.jsonl", "a", encoding="utf-8") as f:
@@ -218,24 +260,42 @@ class Crew:
         """The flight manual as stored in OSG. Every System 2 agent reads it."""
         return "\n".join(n["text"] for n in self.notes("manual", 20))
 
-    # ---- capability records -------------------------------------------------
-    def publish(self, policy, author, receipts=(), parent=None):
-        record = {**policy, "status": "proposed", "compute_receipts": list(receipts), "parent_event": parent}
-        r = self.note(author, "policy", json.dumps(record, separators=(",", ":")))
-        if r.get("ok"):
-            record.update(elementId=r["elementId"], version=r["version"])
-        return record
+    def seed_manual(self, path):
+        """The whole simulator manual, once per OSG store, as records of one section part each."""
+        if self.notes("handbook", 1):
+            return
+        chapter = section = ""
+        chunk = []
 
-    def policies(self):
+        def store():
+            if chunk:
+                self.note("harness", "handbook", f"{chapter} > {section}\n" + "\n".join(chunk))
+                chunk.clear()
+        for line in path.read_text(encoding="utf-8").split("\n# Manual\n", 1)[1].splitlines():
+            head = re.match(r"(#+) (.*)", line)
+            if head:
+                store()
+                if len(head[1]) == 2:
+                    chapter = head[2]
+                section = head[2]
+                continue
+            for part in [line[i:i + 2400] for i in range(0, len(line), 2400)]:
+                if sum(map(len, chunk)) + len(part) > 2400:
+                    store()
+                chunk.append(part)
+        store()
+
+    # ---- capability records -------------------------------------------------
+    def plans(self):
+        """Plan records from OSG with their flights, newest last."""
         out = {}
-        for n in self.notes("policy", 1000):
+        for n in self.notes("plan", 1000):
             p = json.loads(n["text"])
-            p.update(elementId=n["elementId"], version=n["version"], evidence=[])
-            out[p["name"]] = p
-        for n in self.notes("evidence", 1000):
-            e = json.loads(n["text"])
-            if e["policy"] in out:
-                out[e["policy"]]["evidence"].append(e)
+            out[p["id"]] = {**p, "elementId": n["elementId"], "version": n["version"], "flown": []}
+        for n in self.notes("flight", 1000):
+            f = json.loads(n["text"])
+            if f["plan"] in out:
+                out[f["plan"]]["flown"].append(f)
         return out
 
     def record_evidence(self, obs, restarted):
@@ -257,12 +317,69 @@ class Crew:
 
     @staticmethod
     def summary(p):
-        flown = p.get("evidence", [])
-        if not flown:
+        if not p["flown"]:
             return f'{p["why"]}; never flown'
-        e = flown[-1]
-        return (f'{p["why"]}; flown {len(flown)}x, last {e["ended_by"]}, '
-                f'alt {e["from"]["alt_m"]:.0f}->{e["to"]["alt_m"]:.0f} m, ap {e["from"]["ap_km"]}->{e["to"]["ap_km"]} km')
+        f = max(p["flown"], key=lambda f: (f["best_pe_km"], f["best_ap_km"]))
+        return (f'{p["why"]}; flown {len(p["flown"])}x, best apoapsis {f["best_ap_km"]} km, periapsis '
+                f'{f["best_pe_km"]} km, ended {f["ended"]} in stage {f["stage"]}')
+
+    # ---- calculations -----------------------------------------------------------
+    def rehearse(self, plan, obs):
+        """Predict every value choice inside the plan's own bounds. Best not yet flown first."""
+        flown = [f["values"] for f in plan.get("flown", [])] + self.flights.get(plan["id"], [])
+        tried = []
+        for values in variants(plan):
+            ends, path = predict.fly(to_policies(plan, values), obs, self.drag)
+            self.stats["predicted_flights"] += 1
+            if values not in flown:
+                tried.append((predict.score(ends[-1]), values, ends, path))
+        return max(tried, key=lambda x: x[0]) if tried else None
+
+    def certify(self, path):
+        """All four Compute servers bound the altitude of the forecast in parallel, exactly."""
+        pieces, group = [], []
+        step = max(1, len(path) // 24)
+        for i in range(0, len(path), step):
+            t, _, h, v, a = path[i]
+            span = sum(x[1] for x in path[i:i + step])
+            pieces.append(([h, v, a / 2], span))
+        rational = lambda x: [str(round(x * 1000)), "1000"]
+
+        def work(item):
+            k, (coefficients, span) = item
+            r = self.compute[AGENTS[k % 4]].call("osg_interval", {
+                "coefficients": [rational(c) for c in coefficients], "domain": [["0", "1"], rational(span)]})
+            return r
+
+        def share(k):
+            return [work((i, p)) for i, p in enumerate(pieces) if i % 4 == k]
+        with ThreadPoolExecutor(4) as pool:
+            group = [r for part in pool.map(share, range(4)) for r in part]
+        self.stats["tool_calls"] += len(group)
+        bad = [r for r in group if not isinstance(r, dict) or r.get("error") or r.get("ok") is False]
+        self.stats["tool_errors"] += len(bad)
+        if bad:
+            self.log({"compute_error": bad[0]})
+        ids = [r["receipt"]["id"] for r in group if isinstance(r, dict) and isinstance(r.get("receipt"), dict)]
+        return {"bounded_segments": len(group) - len(bad), "receipts": ids[:4]}
+
+    def calibrate(self, attempt):
+        """Fit drag so the forecast of the flown stages matches the telemetry in OSG."""
+        if not self.plan or not self.plan["log"]:
+            return
+        start, seen = self.plan["from"], self.plan["log"]
+        policies = self.plan["policies"][:len(seen)]
+
+        def miss(drag):
+            ends, _ = predict.fly(policies, start, drag)
+            return sum(abs(e["ap_km"] - o["ap_km"]) + abs(e["hspeed"] - o["hspeed"]) / 10 for e, o in zip(ends, seen))
+        scores = {d: miss(d) for d in (1.0, 0.9, 1.1, 0.8, 1.2, 0.7, 1.35, 0.6, 1.5, 1.75, 2.0)}
+        if max(scores.values()) - min(scores.values()) < 0.5:
+            return                                           # this flight says nothing about drag
+        best = min(scores, key=scores.get)
+        self.drag = best
+        self.note("engineer", "calibration", json.dumps(
+            {"drag": best, "attempt": attempt, "mismatch": round(scores[best], 2), "stages": len(seen)}))
 
     # ---- System 1 -------------------------------------------------------------
     def system1(self, state, instructions, criteria):
@@ -270,21 +387,34 @@ class Crew:
         if not self.laya:
             return None
         try:
+            t = time.time()
             r = self.laya.predict(state, {"q": {"type": "choice", "instructions": instructions, "criteria": criteria}})
             self.stats["system1_calls"] += 1
+            self.stats["system1_seconds"] = round(self.stats["system1_seconds"] + time.time() - t, 2)
             return r["answers"]["q"]["choice"]
         except Exception as e:
             self.log({"laya_error": repr(e)})
             return None
 
-    def observe(self, agent, obs, attempt):
+    def handbook(self, agent, problem):
+        """System 1 picks which section of the full manual this agent reads."""
+        hits = self.osg.ask({"op": "search", "kind": "handbook", "n": 5, "query":
+                             f"{problem} {ROLES.get(agent, '')} orbit launch apoapsis periapsis atmosphere"})["items"]
+        if not hits:
+            return []
+        titles = {f"s{i}": h["text"].split("\n", 1)[0][:120] for i, h in enumerate(hits)}
+        pick = self.system1({"role": ROLES.get(agent, "commander pilot"), "problem": problem},
+                            "Which manual section helps `role` with `problem`?", titles)
+        return hits[int(pick[1:])]["text"][:1200] if pick in titles else hits[0]["text"][:1200]
+
+    def observe(self, agent, obs, attempt, problem=""):
         """Active perception: System 1 selects what this agent looks up in OSG."""
         options = {"trend": "recent flight samples of this attempt",
                    "events": "moments where policies ended or the flight restarted",
-                   "policies": "policies flown so far and how they ended",
+                   "policies": "plans flown so far and how they ended",
                    "lessons": "lessons from failed flights",
                    "knowledge": "vehicle facts and measurements",
-                   "manual": "the simulator's flight manual: how to launch into orbit and change it"}
+                   "manual": "a section of the full simulator manual"}
         what = self.system1({"role": ROLES.get(agent, "commander pilot"), "telemetry": json.dumps(brief(obs))},
                             "Which record does `role` most need to judge `telemetry`?", options) or "policies"
         if what == "trend":
@@ -293,27 +423,34 @@ class Crew:
         elif what == "events":
             data = [brief(s) for s in self.osg.ask({"op": "events", "n": 8}).get("events", [])]
         elif what == "manual":
-            data = [n["text"][:1200] for n in self.notes("manual", 20) if n["text"].startswith("## Launching")]
+            data = self.handbook(agent, problem)
         elif what == "policies":
-            data = {n: self.summary(p) for n, p in list(self.policies().items())[-8:]}
+            data = {n: self.summary(p) for n, p in list(self.plans().items())[-6:]}
         else:
             data = [n["text"][:400] for n in self.notes("lesson" if what == "lessons" else "knowledge", 6)]
         self.log({"agent": agent, "system1_observes": what})
         return what, data
 
     # ---- System 2 -------------------------------------------------------------
-    def llm(self, system, user, max_tokens, think, schema=None):
-        body = {"messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-                "temperature": 1.0, "top_p": 0.95, "max_tokens": max_tokens,
-                "chat_template_kwargs": {"thinking": think}}
+    def llm(self, task, max_tokens, think, schema=None):
+        """One Granite call. The long shared text comes first so the server reads it only once."""
+        body = {"messages": [{"role": "system", "content": self.shared}, {"role": "user", "content": task}],
+                "temperature": 1.0, "top_p": 0.95, "max_tokens": max_tokens, "cache_prompt": True,
+                "chat_template_kwargs": {"enable_thinking": True, "low_effort": True} if think
+                else {"enable_thinking": False}}
         if schema:
             body["response_format"] = {"type": "json_schema", "json_schema": {"name": "out", "schema": schema}}
         t = time.time()
         r = http_json(self.a.llm + "/v1/chat/completions", body, 1800)
         self.stats["model_calls"] += 1
-        message = r["choices"][0]["message"]
-        text = message.get("content") or message.get("reasoning_content") or ""
-        self.log({"llm_seconds": round(time.time() - t, 1), "thinking": think, "reply": text[-2000:]})
+        choice = r["choices"][0]
+        text, thought = choice["message"].get("content") or "", choice["message"].get("reasoning_content") or ""
+        if not text.strip():
+            self.stats["empty_replies"] += 1
+        timings = r.get("timings") or {}
+        self.log({"llm_seconds": round(time.time() - t, 1), "thinking": think, "finish": choice.get("finish_reason"),
+                  "read": timings.get("prompt_n"), "reused": timings.get("cache_n"), "written": timings.get("predicted_n"),
+                  "tokens_per_s": timings.get("predicted_per_second"), "thought": thought[-1500:], "reply": text[-2500:]})
         return text
 
     def ingest(self):
@@ -339,91 +476,183 @@ class Crew:
                 if not r["ok"]:
                     self.log({"osg_error": r["error"]})
 
-    def specialist(self, name, problem, obs, attempt):
-        compute = self.compute[name]
-        what, data = self.observe(name, obs, attempt)
-        system = f"{MISSION}\nFLIGHT MANUAL:\n{self.manual()}\nYou are the {name}. {ROLES[name]}\nOSG Compute tools: {', '.join(compute.tools)}.\n{TOOL_HELP}"
-        user = json.dumps({"now": brief(obs), "problem": problem, what: data})
-        reply = None
-        for round_ in range(self.a.tool_rounds + 1):
-            text = self.llm(system, user, self.a.max_tokens, bool(self.a.thinking))
-            reply = last_json(text, ("tool", "note"))
-            if not reply or not reply.get("tool") or reply["tool"] == "none" or round_ == self.a.tool_rounds:
-                break
-            result = compute.call(reply["tool"], reply.get("args") or {})
-            self.stats["tool_calls"] += 1
-            if isinstance(result, dict) and (result.get("error") or result.get("ok") is False):
-                self.stats["tool_errors"] += 1
-            elif isinstance(result, dict) and isinstance(result.get("receipt"), dict):
-                self.receipts.append(result["receipt"].get("id"))
-            self.log({"agent": name, "tool": reply["tool"], "args": reply.get("args"), "result": result})
-            user = f"{user}\nRESULT of {reply['tool']}: {json.dumps(result)[:1500]}"
-        note = (reply or {}).get("note") or (text.strip()[-500:])
-        if note:
-            self.note(name, "note", note)
-        return note
+    def finding(self, name, obs, attempt, last, problem):
+        """What each agent works out from OSG without Granite."""
+        what, data = self.observe(name, obs, attempt, problem)
+        if name == "navigator" and last:
+            own = [{"stage": i + 1, "predicted": {k: e[k] for k in ("alt_m", "hspeed", "ap_km", "pe_km", "event")},
+                    "flown": {k: o[k] for k in ("alt_m", "hspeed", "ap_km", "pe_km", "event")}}
+                   for i, (e, o) in enumerate(zip(last["ends"], last["log"]))]
+        elif name == "engineer":
+            own = {"drag_factor_from_flights": self.drag, "full_main_engine_acceleration_m_s2": {
+                "now": round(predict.MAIN / obs["mass_kg"], 1), "empty": 60.0},
+                "speed_still_needed_m_s": round(7790 - 408 - obs["hspeed"]),
+                "seconds_of_full_main_thrust_for_it": round((obs["mass_kg"] - obs["mass_kg"] / math.exp(
+                    max(0, 7382 - obs["hspeed"]) / predict.VEX)) / 0.6)}
+        elif name == "historian":
+            own = {i: self.summary(p) for i, p in list(self.plans().items())[-5:]}
+        else:
+            own = "no earlier flight"
+        self.note(name, "finding", json.dumps({"looked_up": what, "worked_out": own})[:2900])
+        return {"looked_up": {what: data}, "worked_out": own}
+
+    def second_opinion(self, task, problem, obs):
+        """Only when the commander's plan misses orbit in the forecast: System 1 picks one specialist."""
+        who = self.system1({"problem": problem, "telemetry": json.dumps(brief(obs))},
+                           "Which specialist should advise on `problem`?", ROLES)
+        who = who if who in ROLES else "navigator"
+        advice = self.llm(f"{task}\nYou are now the {who}. {ROLES[who]}\nDo not write a plan. Say in under 80 words "
+                          "what is wrong with this plan and what to change.", THINK + 160, True).strip()[:900]
+        if advice:
+            self.stats["second_opinions"] += 1
+            self.note(who, "note", advice)
+        return advice
 
     def system2(self, problem, obs, attempt):
-        """The crew deliberates and creates a new policy for a situation System 1 cannot handle."""
+        """The specialists' OSG lookups and calculations run in parallel, then the commander thinks."""
         self.stats["escalations"] += 1
-        self.receipts = []
-        with ThreadPoolExecutor(len(ROLES)) as pool:
-            advice = dict(zip(ROLES, pool.map(lambda n: self.specialist(n, problem, obs, attempt), ROLES)))
-        what, data = self.observe("commander", obs, attempt)
-        existing = {n: self.summary(p) for n, p in list(self.policies().items())[-8:]}
-        system = (f"{MISSION}\nFLIGHT MANUAL:\n{self.manual()}\nYou are the commander and pilot. Create ONE new policy that can start now. "
-                  "End your reply with the policy as one JSON object with all the fields.")
-        user = json.dumps({"now": brief(obs), "problem": problem, "advice": advice, "tried": existing, what: data})
-        text = self.llm(system, user, self.a.max_tokens * 2, bool(self.a.thinking))
-        raw = last_json(text, ("pitch0",))
-        if not raw:                               # format the decision it already made
-            text = self.llm(system, user + "\nYour reasoning: " + text[-2500:], 500, False, POLICY_SCHEMA)
-            raw = last_json(text, ("pitch0",))
-        if not raw:
-            return None
-        policy = clean_policy(raw)
-        policy["name"] = f'{policy["name"]}_{self.stats["policies_created"]}_{self.a.run[-4:]}'[-40:]
-        policy["pre_landed"] = obs["landed"]       # it was designed for where the ship is now
-        self.stats["policies_created"] += 1
-        return self.publish(policy, "commander", self.receipts, problem)
+        last = self.plan
+        with ThreadPoolExecutor(3) as pool:
+            found = dict(zip(ROLES, pool.map(lambda n: self.finding(n, obs, attempt, last, problem), ROLES)))
+        situation = json.dumps({"now": brief(obs), "problem": problem, "findings": found}, separators=(",", ":"))[:6000]
+        task = (f"{situation}\nYou are the commander and pilot. Write the flight plan that starts from the state in "
+                "`now`. Answer with the plan JSON only.")
+        best = None
+        for attempt_no in range(2):                          # a first plan and at most one revision
+            text = self.llm(task, THINK + 750, True, PLAN_SCHEMA)
+            raw = last_json(text, ("stages",))
+            if not raw:                                      # thinking used up the reply: answer directly
+                raw = last_json(self.llm(task, 750, False, PLAN_SCHEMA), ("stages",))
+            plan = clean_plan(raw) if raw else None
+            if not plan:
+                continue
+            self.stats["plans_created"] += 1
+            plan["id"] = f'{re.sub("[^a-z0-9]+", "-", plan["name"].lower())}-{self.a.run[-5:]}-{self.stats["plans_created"]}'
+            tried = self.rehearse(plan, obs)
+            r = self.note("commander", "plan", json.dumps({**plan, "problem": problem[:200], "on_pad": obs["landed"]},
+                                                          separators=(",", ":")))
+            plan.update(elementId=r.get("elementId"), version=r.get("version"), flown=[])
+            if not best or tried[0] > best[1][0]:
+                best = (plan, tried)
+            self.log({"plan": plan, "best_values": tried[1], "predicted_end": tried[2][-1], "score": round(tried[0], 1)})
+            if best[1][0] > 0:                               # the forecast reaches orbit
+                break
+            task += (f"\nYour plan {json.dumps(plan['stages'])} was calculated with {len(variants(plan))} value choices. "
+                     f"Best forecast, stage by stage: {json.dumps(tried[2])}. It does not reach orbit.")
+            if attempt_no == 0:
+                task += f"\nAdvice: {self.second_opinion(task, problem, obs)}\nWrite a better plan."
+        return best
 
     # ---- one decision ----------------------------------------------------------
-    def decide(self, obs, attempt, restarted):
-        known = self.policies()
-        # exact rules: preconditions hold, and its last flight did not end in a restart
-        choices = {n: p for n, p in known.items() if applicable(p, obs) and not
-                   (p["evidence"] and p["evidence"][-1]["ended_by"].startswith("restart"))}
-        if obs["pe_km"] >= 200:                    # exact rule, no model
-            return clean_policy({"name": "cutoff", "why": "in orbit, engines off", "max_s": 30}), "rule"
-        problem = None
-        previous = self.running[0]["name"] if self.running else None
-        if not self.laya:
-            problem = "System 1 is unavailable"
-        elif obs["event"] in LIMIT_EVENTS:
-            problem = f'policy {previous} hit a limit: {obs["event"]}'
-        elif not choices:
-            problem = "no known policy is applicable here"
-        elif self.repeats >= 2:
-            problem = f"policy {previous} repeats without progress"
-        if not problem:
-            _, data = self.observe("commander", obs, attempt)
-            criteria = {n: self.summary(p)[:200] for n, p in list(choices.items())[-6:]}
-            criteria["escalate"] = "the situation is new or none of these policies gets closer to orbit"
-            pick = self.system1({"telemetry": json.dumps(brief(obs)), "record": json.dumps(data)[:1500]},
-                                "Which option should fly next given `telemetry` and `record`?", criteria)
-            if pick in choices:
-                self.stats["system1_choices"] += 1
-                return choices[pick], "system1"
-            problem = f'System 1 escalated after {obs["event"]}'
-        policy = None
+    def start_plan(self, plan, tried, obs):
+        """Store forecast and stage policies in OSG, then hand the first stage to System 0."""
+        value, values, ends, path = tried
+        bounds = self.certify(path)
+        self.note("engineer", "prediction", json.dumps({"plan": plan["id"], "values": values, "score": round(value, 1),
+                  "drag": self.drag, "end": ends[-1], **bounds}, separators=(",", ":")))
+        requires = [{"elementId": plan["elementId"], "version": plan["version"]}] if plan.get("elementId") else []
+        policies = []
+        for p in to_policies(plan, values):
+            r = self.note("commander", "policy", json.dumps({**p, "status": "proposed", "receipts": bounds["receipts"]},
+                                                            separators=(",", ":")), requires=requires)
+            policies.append({**p, **({"elementId": r["elementId"], "version": r["version"]} if r.get("ok") else {})})
+        self.flights.setdefault(plan["id"], []).append(values)
+        self.plan = {"record": plan, "values": values, "policies": policies, "ends": ends, "stage": 0,
+                     "from": obs, "log": []}
+        return policies[0]
+
+    def close_flight(self, obs, attempt):
+        """After a restart: learn from the flight before deciding again."""
+        if not self.plan:
+            return
+        lines = [json.loads(x) for x in (self.io / "restarts.jsonl").read_text().splitlines()]
+        end, plan = lines[-1], self.plan["record"]
+        flown = [s for s in self.osg.ask({"op": "recent", "run": self.a.run, "attempt": attempt, "n": 1000}).get("samples", [])]
+        flown = [s for s in flown if not s["landed"]] or [end]
+        flight = {"plan": plan["id"], "values": self.plan["values"], "attempt": attempt, "ended": obs["restart"],
+                  "stage": self.plan["stage"] + 1, "best_ap_km": max(s["ap_km"] for s in flown),
+                  "best_pe_km": max(s["pe_km"] for s in flown), "end": brief(end)}
+        requires = [{"elementId": plan["elementId"], "version": plan["version"]}] if plan.get("elementId") else []
+        self.note("historian", "flight", json.dumps(flight, separators=(",", ":")), requires=requires)
+        self.log({"flight": flight})
+        self.calibrate(attempt)
+
+    def next_plan(self, problem, obs, attempt, fresh):
+        """Refine a known plan by calculation, or escalate to System 2."""
+        if fresh:                                            # on the pad: known plans can be reused
+            options = {}
+            for i, p in list(self.plans().items())[-12:]:
+                if p.get("on_pad") and len(self.flights.get(i, [])) < 4:
+                    tried = self.rehearse(p, obs)
+                    if tried and tried[0] > 0:
+                        options[i] = (p, tried)
+            options = dict(sorted(options.items(), key=lambda x: -x[1][1][0])[:4])
+            if options:
+                criteria = {i: f"{self.summary(p)[:160]}; new values are forecast to reach orbit" for i, (p, _) in options.items()}
+                criteria["escalate"] = "all of these plans have failed for a reason that new values cannot fix"
+                pick = self.system1({"problem": problem, "telemetry": json.dumps(brief(obs))},
+                                    "Which plan should fly next given `problem`?", criteria)
+                if pick in options or not pick:
+                    self.stats["system1_choices"] += 1
+                    self.stats["refinements"] += 1
+                    plan, tried = options[pick or next(iter(options))]
+                    return self.start_plan(plan, tried, obs), "system1+calculation"
+        elif self.replans >= 1:                              # exact rule: do not loop in mid-air
+            self.abandoned = True
+            return self.fall(), "rule"
+        else:
+            self.replans += 1
         try:
-            policy = self.system2(problem, obs, attempt)
+            best = self.system2(problem, obs, attempt)
         except Exception as e:
             self.log({"system2_error": repr(e)})
-        if policy:
-            return policy, "system2"
-        fallback = choices.get(previous) or next(iter(choices.values()), None)
-        return fallback or clean_policy({"name": "hold", "why": "no decision available", "max_s": 10}), "fallback"
+            best = None
+        if best:
+            return self.start_plan(*best, obs), "system2"
+        self.plan = None
+        return clean_policy({"name": "hold", "why": "no plan available", "max_s": 5}), "fallback"
+
+    @staticmethod
+    def fall():
+        return clean_policy({"name": "abandon", "why": "engines off until the flight restarts", "max_s": 600})
+
+    def decide(self, obs, attempt, restarted):
+        if obs["pe_km"] >= 200:                              # exact rule, no model
+            return clean_policy({"name": "cutoff", "why": "in orbit, engines off", "max_s": 30}), "rule"
+        if self.abandoned and not restarted:
+            return self.fall(), "rule"
+        if restarted:
+            self.abandoned, self.replans = False, 0
+        if restarted or not self.plan:
+            problem = f'the flight restarted: {obs["restart"]}' if restarted else "no plan yet"
+            return self.next_plan(problem, obs, attempt, bool(obs["landed"]))
+        current, stages = self.plan["stage"], self.plan["policies"]
+        self.plan["log"].append(obs)
+        more = current + 1 < len(stages)
+        if obs["event"] == stages[current]["expected"] and more:       # exact rule: stage done
+            self.plan["stage"] += 1
+            return stages[current + 1], "rule"
+        # novelty: the stage ended early, ran out of time, or the plan is over without orbit
+        options = {"escalate": "the plan no longer fits the situation, create a new plan from here"}
+        if more:
+            options["next_stage"] = "the ship is close enough to what the stage wanted, continue the plan"
+        if obs["event"] == "heartbeat" and stages[current]["expected"] != "heartbeat":
+            options["keep_flying"] = "the stage is working but needs more time"
+        forecast = self.plan["ends"][min(current, len(self.plan["ends"]) - 1)]
+        pick = "escalate"
+        if len(options) > 1:
+            pick = self.system1({"telemetry": json.dumps(brief(obs)), "forecast": json.dumps(forecast)},
+                                "The stage ended with an unexpected event. What next, given `telemetry` and `forecast`?", options)
+        if pick == "keep_flying":
+            self.plan["log"].pop()
+            self.stats["system1_choices"] += 1
+            return {**stages[current], "pitch0": stages[current]["pitch1"]}, "system1"
+        if pick == "next_stage":
+            self.stats["system1_choices"] += 1
+            self.plan["stage"] += 1
+            return stages[current + 1], "system1"
+        reason = "the plan is over without orbit" if not more else f'stage {current + 1} ended with {obs["event"]}'
+        return self.next_plan(reason, obs, attempt, False)
 
     def answer(self, seq, policy):
         (self.io / "cmd.tmp").write_text(command_line(seq, policy))
@@ -451,17 +680,19 @@ class Crew:
             restarted = obs["attempt"] != attempt
             self.record_evidence(obs, restarted)
             if restarted:
+                self.close_flight(obs, attempt)
                 self.stats["restarts"] += obs["attempt"] - attempt
-                attempt, self.repeats = obs["attempt"], 0
+                attempt = obs["attempt"]
             if obs["pe_km"] >= 200 and obs["main"] == 0 and obs["hover"] == 0:
                 self.stats["orbit"] = True
+                if self.plan:
+                    self.note("historian", "flight", json.dumps({"plan": self.plan["record"]["id"], "values": self.plan["values"],
+                              "attempt": attempt, "ended": "ORBIT", "stage": self.plan["stage"] + 1,
+                              "best_ap_km": obs["ap_km"], "best_pe_km": obs["pe_km"], "end": brief(obs)}))
                 self.note("harness", "lesson", f'ORBIT reached: pe {obs["pe_km"]} km, ap {obs["ap_km"]} km, '
                           f'attempt {attempt}.', "orbit")
                 break
-            previous = self.running
             policy, source = self.decide(obs, attempt, restarted)
-            same = previous and previous[0]["name"] == policy["name"] and obs["ap_km"] <= previous[1]["ap_km"] + 0.1
-            self.repeats = self.repeats + 1 if same and not restarted else 0
             self.answer(obs["seq"], policy)
             self.running = (policy, obs)
             self.stats["decisions"] += 1
@@ -481,7 +712,4 @@ if __name__ == "__main__":
         p.add_argument("--" + name, required=True)
     p.add_argument("--llm", default="http://127.0.0.1:8080")
     p.add_argument("--minutes", type=float, default=30)
-    p.add_argument("--max-tokens", type=int, default=700)
-    p.add_argument("--tool-rounds", type=int, default=1)
-    p.add_argument("--thinking", type=int, default=1)
     Crew(p.parse_args()).run()

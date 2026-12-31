@@ -9,13 +9,18 @@ periapsis of at least 200 km with engines off, within 6 hours of wall-clock time
 | Layer | Implementation |
 |---|---|
 | System 0 | The simulator plugin executes one policy at a time, every physics step: pitch ramp, heading, main and hover throttle, until an end condition, a limit or a heartbeat. It adds no forces and computes no trajectory |
-| System 1 | Laya Multilingual selects what to look up in OSG, picks among the policies whose preconditions hold, and escalates what is new |
-| System 2 | Granite 4.2 3B with thinking on, called only on escalation: navigator, engineer and historian advise in parallel, the commander-pilot creates a new policy |
-| OSG | Multi holds telemetry, events, notes, policy records (preconditions, limits, dependencies, evidence, status) and lessons. Each agent has its own OSG Compute server for calculations |
+| System 1 | Laya Multilingual selects what each agent looks up in OSG, chooses between refining a stored plan and escalating, and decides what to do when a stage ends unexpectedly |
+| System 2 | Granite 4.2 3B with low-effort thinking. The commander-pilot writes a whole flight plan, with ranges for values it is unsure of |
+| Calculations | `predict.py` forecasts every value choice inside the commander's ranges; the four OSG Compute servers bound the altitude of the chosen forecast; drag is recalibrated from each real flight |
+| OSG Multi | Full simulator manual, flight manual, telemetry, plans, policies with dependencies, predictions, flights, calibration, lessons |
 
-Host rules are exact and use no model: preconditions, "a policy whose last flight ended in a
-restart is not offered again", and "periapsis 200 km reached: engines off". Only two primitive
-policies are seeded (lift off, coast); System 2 has to create the ascent.
+Navigator, engineer and historian are lookups and calculations on OSG, not separate thinkers. One
+of them gets a Granite call only when the commander's plan misses orbit in the forecast.
+
+The forecast is a simplified model (point mass, round Earth, the ship's own wing curves). It chooses
+values only inside the ranges the commander gave. It is stored as a prediction, never as evidence:
+only the simulator decides what happened. A plan gets at most one replan in mid-air; after that the
+engines stay off until the flight restarts.
 
 The simulation is held while the crew decides. Each command answers one numbered observation, and
 a stale reply is ignored.
@@ -31,6 +36,8 @@ orbit; or goes above 1000 km.
 | `orbit.scn` | Launch scenario |
 | `crew/crew.py` | System 1 and 2 crew |
 | `flight-manual.md` | How to fly: excerpts of the simulator user manual and ShuttlePB data, stored in OSG and read by every agent |
+| `crew/predict.py` | Flight forecast |
+| `simulator-manual.md` | Full simulator user manual as text (MIT), stored in OSG and searched by section |
 | `knowledge.json` | Vehicle facts and measurements given to the crew through OSG |
 | `crew/osg_bridge.mjs` | Bridge to OSG Multi |
 | `setup-sim.ps1` | Fetches simulator v0.1.6a and builds the plugin |

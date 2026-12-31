@@ -1,13 +1,24 @@
 # Start the model server, the simulator and the crew. Stops when orbit is reached or time is up.
 param([string]$Sim, [string]$Llama, [string]$Model, [string]$Multi, [string]$Compute,
-      [string]$Data, [string]$Out, [string]$Run, [double]$Minutes = 30, [int]$Thinking = 1)
+      [string]$Data, [string]$Out, [string]$Run, [double]$Minutes = 10)
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force $Out, $Data, "$Out/io" | Out-Null
 $Out = (Resolve-Path $Out).Path; $Sim = (Resolve-Path $Sim).Path
 Copy-Item "$PSScriptRoot/orbit.scn" "$Sim/Scenarios/"
 $env:ORBIT_IO = "$Out/io"; $env:ORBIT_CMD_TIMEOUT = "1800"
+# Physical cores or all threads: measure, then use the faster one.
+$bench = (Get-ChildItem $Llama -Recurse -Filter llama-bench.exe | Select-Object -First 1).FullName
+$threads = 2
+try {
+  $runs = & $bench -m $Model -t 2,4 -p 128 -n 24 -r 1 -o json 2>$null | ConvertFrom-Json
+  $runs | ForEach-Object { "threads $($_.n_threads) read $($_.n_prompt) write $($_.n_gen): $($_.avg_ts) tokens/s" }
+  $threads = ($runs | Where-Object n_gen -gt 0 | Sort-Object avg_ts -Descending)[0].n_threads
+  $readers = ($runs | Where-Object n_gen -eq 0 | Sort-Object avg_ts -Descending)[0].n_threads
+} catch { "llama-bench failed: $_" }
+if (-not $readers) { $readers = $threads }
+# One slot: on this CPU parallel replies gain almost nothing, and one slot reads the shared text once.
 $server = Start-Process (Get-ChildItem $Llama -Recurse -Filter llama-server.exe | Select-Object -First 1).FullName `
-  -ArgumentList "-m `"$Model`" --port 8080 -c 24576 -np 3 --jinja" -PassThru `
+  -ArgumentList "-m `"$Model`" --port 8080 -c 16384 -np 1 --jinja -t $threads -tb $readers --reasoning-budget 300" -PassThru `
   -RedirectStandardOutput "$Out/llama.out.txt" -RedirectStandardError "$Out/llama.err.txt"
 $ready = $false
 foreach ($i in 1..300) {
@@ -18,7 +29,7 @@ $simulator = Start-Process "$Sim/Modules/Server/SpaceXpanse.exe" -WorkingDirecto
   -ArgumentList "-s orbit -f 0.01 -p OrbitCrew"
 try {
   python "$PSScriptRoot/crew/crew.py" --io "$Out/io" --out $Out --data $Data --multi $Multi --compute $Compute `
-    --run $Run --minutes $Minutes --thinking $Thinking
+    --run $Run --minutes $Minutes
   $code = $LASTEXITCODE
 } finally {
   if ($simulator.HasExited) { "simulator exited early with code $($simulator.ExitCode)" }

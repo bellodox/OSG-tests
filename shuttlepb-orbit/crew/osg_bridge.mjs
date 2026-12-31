@@ -53,6 +53,15 @@ async function handle(m) {
     const pick = m.kind ? notes.filter((n) => n.kind === m.kind) : notes;
     return { total: notes.length, items: pick.slice(-m.limit).map(({ actor, kind, text, elementId, version }) => ({ actor, kind, text, elementId, version })) };
   }
+  if (m.op === 'search') {
+    // Plain word search over the stored records of one kind; words in the heading count more.
+    const words = [...new Set(String(m.query).toLowerCase().match(/[a-z]{4,}/g) || [])];
+    const hits = notes.filter((n) => n.kind === m.kind).map((n) => {
+      const text = n.text.toLowerCase(), head = text.split('\n', 1)[0];
+      return { n, score: words.reduce((a, w) => a + (head.includes(w) ? 4 : 0) + Math.min(3, text.split(w).length - 1), 0) };
+    }).filter((h) => h.score > 0).sort((a, b) => b.score - a.score).slice(0, m.n);
+    return { items: hits.map(({ n }) => ({ text: n.text, elementId: n.elementId })) };
+  }
   if (m.op === 'telemetry') {
     const key = `${m.run}/${m.attempt}`;
     let sequence = sequences.get(key) || 0;

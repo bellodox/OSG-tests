@@ -1,0 +1,133 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Prediction tool of the crew: where would this plan go? Point mass over a rotating round Earth,
+with the mass, engines and wing curves from ShuttlePB.cpp. It is a forecast, never evidence: only
+the simulator decides what happened. `drag` is calibrated from flown telemetry."""
+import math
+
+RE, GM = 6371010.0, 3.986004418e14
+SPIN = 7.2921e-5 * RE * math.cos(math.radians(28.584))      # eastward ground speed at the pad
+EMPTY, VEX, MAIN, HOVER = 500.0, 5e4, 3e4, 1.5e4
+VLIFT = [-0.1, -0.5, -0.4, -0.1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -0.2, -0.6, -0.6, -0.4, 0.2, 0.5, 0.9, 0.8,
+         0.2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.1, 0.4, 0.5, 0.3, -0.1, -0.5]
+LAYERS = [(0, 288.15, -0.0065, 101325.0), (11000, 216.65, 0.0, 22632.0), (20000, 216.65, 0.001, 5474.9),
+          (32000, 228.65, 0.0028, 868.02), (47000, 270.65, 0.0, 110.91), (51000, 270.65, -0.0028, 66.939),
+          (71000, 214.65, -0.002, 3.9564)]
+
+
+def air(h):
+    """US Standard Atmosphere 1976: density, speed of sound."""
+    if h > 85000:
+        return 7e-6 * math.exp(-(h - 85000) / 7000), 275.0
+    for base in reversed(LAYERS):
+        if h >= base[0] or base[0] == 0:
+            break
+    b, t0, lapse, p0 = base
+    t = t0 + lapse * (h - b)
+    p = p0 * (t / t0) ** (-9.80665 / (287.053 * lapse)) if lapse else p0 * math.exp(-9.80665 * (h - b) / (287.053 * t0))
+    return p / (287.053 * t), math.sqrt(1.4 * 287.053 * t)
+
+
+def wave(m):
+    if m < 0.75:
+        return 0.0
+    if m < 1.0:
+        return 0.04 * (m - 0.75) / 0.25
+    return 0.04 if m < 1.1 else 0.04 * math.sqrt(0.21 / (m * m - 1))
+
+
+def orbit(h, vu, ve):
+    """Periapsis and apoapsis altitude in km from altitude, climb and eastward ground speed."""
+    r, vt = RE + h, ve + SPIN * (RE + h) / RE
+    energy, ang = (vu * vu + vt * vt) / 2 - GM / r, r * vt
+    if energy >= 0:
+        return (r - RE) / 1000, 1e6
+    a = -GM / (2 * energy)
+    e = math.sqrt(max(0.0, 1 - ang * ang / (GM * a)))
+    return (a * (1 - e) - RE) / 1000, (a * (1 + e) - RE) / 1000
+
+
+def fly(stages, start, drag=1.0):
+    """Fly policies from an observation. Returns the state at each stage end and the path."""
+    h, vu, ve = start["alt_m"], start["vspeed"], start["hspeed"]
+    fuel, pitch, landed = start["fuel_kg"], start["pitch"], bool(start["landed"])
+    t, ends, path, q = 0.0, [], [], 0.0
+    for p in stages:
+        ts, event = 0.0, None
+        while event is None:
+            dt = 0.25 if h < 90000 else 1.0
+            k = min(1.0, ts / p["ramp_s"])
+            want = p["pitch0"] + (p["pitch1"] - p["pitch0"]) * k
+            if not landed:
+                pitch += max(-15 * dt, min(15 * dt, want - pitch))
+            th = math.radians(pitch)
+            pe, ap = orbit(h, vu, ve)
+            on = fuel > 0 and pe < 205 and ap < 990
+            fm, fh = MAIN * p["main"] * on, HOVER * p["hover"] * on
+            mass = EMPTY + fuel
+            au = (fm * math.sin(th) + fh * math.cos(th)) / mass
+            ae = (fm * math.cos(th) - fh * math.sin(th)) / mass
+            v = math.hypot(vu, ve)
+            rho, sound = air(h)
+            q = 0.5 * rho * v * v
+            if v > 1 and q > 0.01:
+                aoa = (pitch - math.degrees(math.atan2(vu, ve)) + 180) % 360 - 180
+                x = (aoa + 180) / 10
+                i = min(35, int(x))
+                cl = VLIFT[i] * (1 - (x - i)) + VLIFT[i + 1] * (x - i)
+                w = wave(v / sound)
+                cd = 0.03 + 0.4 * math.sin(math.radians(aoa)) ** 2 + cl * cl / (math.pi * 0.5) + w
+                d = drag * q * (2.0 * cd + 1.5 * (0.03 + w)) / mass
+                l = q * 2.0 * cl / mass
+                au += (-d * vu + l * ve) / v
+                ae += (-d * ve - l * vu) / v
+            r, vt = RE + h, ve + SPIN * (RE + h) / RE
+            au += vt * vt / r - GM / (r * r)
+            ae -= vu * vt / r + vu * SPIN / RE               # keeps angular momentum, ground-relative
+            if landed and au <= 0:
+                au = ae = 0.0
+            elif landed:
+                ae, landed = 0.0, False
+            path.append((t, dt, h, vu, au))
+            h += vu * dt + au * dt * dt / 2
+            vu += au * dt
+            ve += ae * dt
+            fuel = max(0.0, fuel - (fm + fh) / VEX * dt)
+            t += dt
+            ts += dt
+            pe, ap = orbit(h, vu, ve)
+            if h < 0:
+                event = "hits_ground"
+            elif fuel <= 0 and pe < 200:
+                event = "fuel_empty"
+            elif h > 1e6:
+                event = "too_high"
+            elif ts < 1:
+                continue
+            elif p["max_dynp_pa"] and q > p["max_dynp_pa"]:
+                event = "dynp_limit"
+            elif not landed and vu < p["min_vspeed"]:
+                event = "vspeed_limit"
+            elif p["until_pe_km"] and pe >= p["until_pe_km"]:
+                event = "periapsis_reached"
+            elif p["until_ap_km"] and ap >= p["until_ap_km"]:
+                event = "apoapsis_reached"
+            elif p["until_alt_m"] and h >= p["until_alt_m"]:
+                event = "altitude_reached"
+            elif ts >= p["max_s"]:
+                event = "heartbeat"
+        ends.append({"t": round(t, 1), "alt_m": round(h, 1), "vspeed": round(vu, 1), "hspeed": round(ve, 1),
+                     "pitch": round(pitch, 1), "fuel_kg": round(fuel, 1), "pe_km": round(pe, 1),
+                     "ap_km": round(ap, 1), "dynp_pa": round(q, 1), "landed": int(landed), "event": event})
+        if event in ("hits_ground", "fuel_empty", "too_high") or pe >= 200:
+            break
+    return ends, path
+
+
+def score(end):
+    """Higher is closer to a 200 km orbit with apoapsis under 1000 km."""
+    if end["event"] == "too_high" or end["ap_km"] >= 990:
+        return -20000.0
+    if end["pe_km"] >= 200:
+        return 10000.0 - end["ap_km"]
+    crash = 3000 if end["event"] == "hits_ground" else 0
+    return end["pe_km"] - crash - (max(0.0, 200 - end["ap_km"]) * 10)
