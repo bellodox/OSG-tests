@@ -5,6 +5,15 @@ periapsis of at least 200 km with engines off, within 6 hours of wall-clock time
 
 **Status: in development. No orbit flight has been achieved.**
 
+## Flight behaviour
+- The controller uses control surfaces only in forward flight (angle of attack and slip under 15°). In a vertical climb they pitch the nose up harder than the RCS can hold.
+- The stick also works on the ground during a take-off roll.
+- `hold_altitude` keeps the altitude where the stage starts. `prograde` and `retrograde` roll the ship 90°, so the hover engine then pushes sideways.
+- A stage that does not move on the ground for 20 s ends.
+
+## Calculated climbs and the final burn
+Before the commander plans, a grid of 90 pitch profiles is run through the forecast. Up to three that reach orbit are offered as blocks; the commander chooses, changes or ignores them. A plan that climbs far enough but lacks the last burn gets a calculated coast and prograde burn. These are forecasts; only the simulator decides.
+
 ## Replay
 Each attempt is recorded with the simulator's flight recorder. Unpack `results/run-<id>/replay.tar.gz`,
 copy its `Flights` and `Scenarios` folders into the simulator folder and start a scenario under
@@ -35,7 +44,7 @@ The agents have the controls of a player (throttles, attitude, translation thrus
 | System 0 | The simulator plugin executes one policy at a time, every physics step: pitch ramp, heading, main and hover throttle, until an end condition, a limit or a heartbeat. It adds no forces and computes no trajectory |
 | System 1 | Laya Multilingual selects what each agent looks up in OSG, chooses between refining a stored plan and escalating, and decides what to do when a stage ends unexpectedly |
 | System 2 | Granite 4.2 3B with low-effort thinking. The commander-pilot writes a whole flight plan, with ranges for values it is unsure of |
-| Calculations | `predict.py` forecasts every value choice inside the commander's ranges; the four OSG Compute servers bound the altitude of the chosen forecast; drag is recalibrated from each real flight |
+| Calculations | `predict.py` forecasts every value choice inside the commander's ranges; the four OSG Compute servers bound the altitude of the chosen forecast; drag is recalibrated from steady flight only |
 | OSG Multi | Full simulator manual, flight manual, telemetry, plans, policies with dependencies, predictions, flights, calibration, lessons |
 
 Navigator, engineer and historian are lookups and calculations on OSG, not separate thinkers. One
@@ -43,8 +52,8 @@ of them gets a Granite call only when the commander's plan misses orbit in the f
 
 The forecast is a simplified model (point mass, round Earth, the ship's own wing curves). It chooses
 values only inside the ranges the commander gave. It is stored as a prediction, never as evidence:
-only the simulator decides what happened. A plan gets at most one replan in mid-air; after that the
-engines stay off until the flight restarts.
+only the simulator decides what happened. A warning in mid-air brings a new plan; while waiting, the
+interrupted stage keeps flying.
 
 The simulation is held while the crew decides. Each command answers one numbered observation, and
 a stale reply is ignored.
@@ -78,7 +87,7 @@ orbit; or goes above 1000 km.
 
 ## Crew run
 Workflow `orbit-run` runs on manual dispatch, or when `runtime/`, `trigger` or the workflow
-changes on branch `orbit-test`. A push runs the full test: 335 crew minutes, stopping at orbit, with the OSG data kept between restarts and runs.
+changes on branch `orbit-test`. A push takes the length from the `trigger` file ("NN minutes", default 335), stopping at orbit, with the OSG data kept between restarts and runs.
 
 ## Knowledge for later runs and other setups
 
@@ -95,7 +104,8 @@ The `guide` record lists every kind, what it answers and when to use it.
 | `revision` | for every revised plan: what failed, why, what changed, and what came of it |
 | `plan`, `flight`, `lesson`, `rejected` | flight plans, what each reached, what failed, what the forecast ruled out |
 | `reasoning`, `note`, `finding` | the commander's reasoning, specialists' objections and lookups |
-| `air_model` | drag and lift the simulator reported against the forecast model, per 5 km band |
+| `air_steady` | drag and lift the simulator reported in steady flight against the forecast model, per 5 km band |
+| `candidates` | climbs calculated to reach orbit from a state |
 | `calculation` | exact finishing burn from a state (altitude, climb, eastward speed, mass, fuel) |
 | `knowledge`, `manual`, `handbook` | vehicle facts and how to fly |
 | `physics`, `prediction`, `policy` | air force seen, forecasts, commands |
@@ -104,4 +114,4 @@ The `guide` record lists every kind, what it answers and when to use it.
 
 The commander's prompt says why to use this memory and receives the relevant records; System 1 picks what each specialist looks up.
 
-Another setup reads them with `node crew/osg_bridge.mjs <osg-multi dir> data/multi` (one JSON request per line, e.g. `{"op":"notes","kind":"air_model","limit":1}`). Compute runs are read with OSG Multi's `verifyRuns`, `exportRun` and `findExactReceipts`, with `openAssets("data/multi")`.
+Another setup reads them with `node crew/osg_bridge.mjs <osg-multi dir> data/multi` (one JSON request per line, e.g. `{"op":"notes","kind":"air_steady","limit":1}`). Compute runs are read with OSG Multi's `verifyRuns`, `exportRun` and `findExactReceipts`, with `openAssets("data/multi")`.

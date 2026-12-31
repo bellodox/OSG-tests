@@ -86,7 +86,7 @@ def measure(table, samples):
     against the model's, per altitude band [drag read, drag model, lift read, lift model, samples]."""
     used = 0
     for s in samples:
-        if s.get("landed") or "drag_n" not in s:
+        if s.get("landed") or "drag_n" not in s or s.get("rate", 0) > 0.05:      # steady flight only
             continue
         d, l, _ = forces(s["alt_m"], s["vspeed"], s.get("veast", s["hspeed"]), s["pitch"])
         if d < 20:
@@ -101,7 +101,7 @@ def measure(table, samples):
 
 def air_factors(table):
     """Measured/model ratios for the forecast, where a band has enough samples."""
-    ratio = lambda read, model: min(5.0, max(0.2, read / model)) if model > 200 else 1.0
+    ratio = lambda read, model: min(2.0, max(0.5, read / model)) if model > 200 else 1.0
     return {b: (ratio(r[0], r[1]), ratio(r[2], r[3])) for b, r in table.items() if r[4] >= 5}
 
 
@@ -111,15 +111,21 @@ def fly(stages, start, factors=None):
     fuel, pitch, landed = start["fuel_kg"], start["pitch"], bool(start["landed"])
     t, ends, path, q = 0.0, [], [], 0.0
     factors = factors or {}
+    pad = h
     for p in stages:
-        ts, event = 0.0, None
+        ts, event, h0 = 0.0, None, h
         mode = int(p.get("mode", 0))
         east = math.sin(math.radians(p.get("heading", 90)))   # share of nose-forward thrust going east
         while event is None:
             dt = 0.25 if h < 90000 else 1.0
             k = min(1.0, ts / p["ramp_s"])
             want = p["pitch0"] + (p["pitch1"] - p["pitch0"]) * k
-            if not landed:
+            if landed:          # on the wheels the nose rises only when RCS and elevator can lift the weight off them
+                q0 = 0.5 * air(h)[0] * ve * ve
+                load = (EMPTY + fuel) * 9.81 - HOVER * p["hover"] - q0 * 2.0 * VLIFT[18]
+                if load * 1.5 <= 2400 + 1.05 * min(q0, 10000):
+                    pitch += max(-15 * dt, min(15 * dt, want - pitch))
+            else:
                 pitch += max(-15 * dt, min(15 * dt, want - pitch))
             if mode in (3, 4):                                # prograde, retrograde: along the orbit velocity
                 pitch = math.degrees(math.atan2(vu, ve + SPIN)) + (180 if mode == 4 else 0)
@@ -133,9 +139,16 @@ def fly(stages, start, factors=None):
                 fm_in = 0.0
             else:
                 fm_in = fm
-            up = abs(math.cos(th)) if mode in (3, 4) else math.cos(th)
-            au = (fm_in * math.sin(th) + fh * up) / mass
-            ae = (fm_in * math.cos(th) - fh * math.sin(th) * (1 if up == math.cos(th) else -1)) * side / mass
+            if mode in (3, 4):          # this autopilot rolls the ship 90 degrees: the hover engine pushes sideways
+                fh_in = 0.0
+            elif mode == 7:             # hold_altitude: the autopilot sets the hover engine to stay at h0
+                climb = max(-20.0, min(20.0, -(h - h0) * 0.1))
+                need = mass * (GM / (RE + h) ** 2 - (ve + SPIN) ** 2 / (RE + h) + climb - vu) - fm_in * math.sin(th)
+                fh_in = fh = max(0.0, min(HOVER * on, need / max(0.3, math.cos(th))))
+            else:
+                fh_in = fh
+            au = (fm_in * math.sin(th) + fh_in * math.cos(th)) / mass
+            ae = (fm_in * math.cos(th) - fh_in * math.sin(th)) * side / mass
             v = math.hypot(vu, ve)
             d, l, q = forces(h, vu, ve, pitch)
             if d or l:
@@ -146,10 +159,15 @@ def fly(stages, start, factors=None):
             r, vt = RE + h, ve + SPIN * (RE + h) / RE
             au += vt * vt / r - GM / (r * r)
             ae -= vu * vt / r + vu * SPIN / RE               # keeps angular momentum, ground-relative
-            if landed and au <= 0:
-                au = ae = 0.0
+            if landed and au <= 0.01:   # rolling: wheel friction (coefficient 1) against the weight still on them
+                au = min(au, 0.0)
+                if abs(ve) <= 0.5 and abs(ae) <= -au:
+                    ae, ve = 0.0, 0.0
+                else:
+                    ae -= math.copysign(-au, ve if abs(ve) > 0.5 else ae)
+                au = 0.0
             elif landed:
-                ae, landed = 0.0, False
+                landed = False
             path.append((t, dt, h, vu, au))
             h += vu * dt + au * dt * dt / 2
             vu += au * dt
@@ -166,6 +184,8 @@ def fly(stages, start, factors=None):
                 event = "too_high"
             elif ts < 1:
                 continue
+            elif landed and ts >= 20 and abs(ve) < 1:
+                event = "not_moving"
             elif p["max_dynp_pa"] and q > p["max_dynp_pa"]:
                 event = "dynp_limit"
             elif not landed and vu < p["min_vspeed"]:

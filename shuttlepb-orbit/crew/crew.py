@@ -39,6 +39,10 @@ mach, aoa, slip, pitch, bank, heading, rates, altitude, air pressure and density
 fuel, mass, lon, lat, orbital speed, apoapsis, periapsis, time to each, eccentricity, inclination.
 The planet turns east (408 m/s at the pad); orbit needs veast of about +7380 m/s at 200 km.
 Nothing cuts your engines for you.
+hold_altitude keeps the altitude where the stage starts and ignores your hover value: on the pad the
+ship stays down. prograde and retrograde roll the ship 90 degrees, so the hover engine then pushes
+sideways: use the main engine there. A stage that does not move on the ground for 20 s ends. Take-off
+from the wheels is possible: main 1 and nose up, the nose rises once there is airspeed.
 While a stage flies, the instruments are checked every 20 s (60 s when coasting). On a warning
 (pushed west, periapsis falling under thrust, falling into the air, high air pressure, short of fuel)
 you are asked for a new plan from that moment, as often as needed.
@@ -52,6 +56,8 @@ to, the speed still to add there to reach orbit, its fuel and burn time, and whe
 PLAN_HELP = """A stage in `blocks` was flown in the simulator and worked. To fly it again unchanged, write
 {"use":"<its id>"} in place of that stage. When your plan revises an earlier one, first fill "revision":
 failed (what went wrong), because (why it happened), change (what this plan does differently).
+`calculated` lists whole climbs that OSG calculations forecast to reach orbit from here: to fly one,
+write its write_stages as your stages; you may also change or mix them.
 Write one plan as JSON. Use "vary" for up to 3 values you are unsure of: give stage
 number (from 1), field (pitch0, pitch1, ramp_s or value) and a low and high bound. OSG calculations
 will try many values inside your bounds, so choose the structure and sensible bounds; do not
@@ -188,6 +194,34 @@ def gain(start, end):
             "fuel_kg": round(start["fuel_kg"] - end["fuel_kg"])}
 
 
+def stage(main, hover, pitch0, pitch1, ramp_s, until, value, mode="hold"):
+    return {"main": main, "hover": hover, "pitch0": pitch0, "pitch1": pitch1, "ramp_s": ramp_s, "until": until,
+            "value": value, "mode": mode, "heading": 90, "bank": 0, "rcs_forward": 0, "rcs_up": 0, "rcs_right": 0}
+
+
+def finishable(end, f):
+    """True when one coast and one prograde burn at apoapsis complete the orbit from this state."""
+    return bool(not end.get("landed") and end["vspeed"] > -20 and f.get("apoapsis_reaches_200km")
+                and not f.get("periapsis_at_least_200km") and f["apoapsis_km"] < calc.AP_LIMIT / 1000
+                and f["finishing_burn_m_s"] <= calc.SHORT_BURN and f["fuel_left_after_kg"] >= 0)
+
+
+def finish_stages(f):
+    return [stage(0, 0, 0, 0, 1, "time_to_apoapsis_s", round(f["burn_seconds"] / 2), "prograde"),
+            stage(1, 0, 0, 0, 1, "periapsis_km", 201, "prograde")]
+
+
+def fit(data, limit=7500):
+    """The situation as JSON within the limit: whole entries are left out, least needed first."""
+    data = dict(data)
+    for key in ("findings", "lessons", "similar_past", "rejected", "previous_runs", "revisions", "failed_plan",
+                "blocks", "osg_compute"):
+        if len(json.dumps(data, separators=(",", ":"))) <= limit:
+            break
+        data.pop(key, None)
+    return json.dumps(data, separators=(",", ":"))
+
+
 def to_policies(plan, values):
     """The plan's stages as System 0 policies, with one choice of the varied values."""
     stages = chosen(plan, values)
@@ -254,7 +288,8 @@ revision | why a plan was revised: what failed, why, what was changed | do not r
 plan, flight | plans and what each reached | to fly or improve the best one
 rejected | plans whose forecast missed orbit | do not propose them again
 reasoning, note | the commander's reasoning; specialists' objections | to see why a plan was chosen or doubted
-air_model | drag and lift the simulator reported vs the forecast model, per 5 km band | to forecast
+air_steady | drag and lift the simulator reported in steady flight vs the forecast model, per 5 km band | to forecast
+candidates | climbs calculated to reach orbit from a state | to choose from instead of calculating
 calculation | exact finishing burn from a state [altitude m, climb m/s, east inertial m/s, mass kg, fuel kg] | instead of calculating it
 knowledge, manual, handbook | vehicle facts and how to fly | for how the simulator behaves
 physics, prediction, policy, finding | air force seen, forecasts, commands, specialists' lookups | for detail
@@ -388,7 +423,7 @@ class Crew:
         self.coasting = None           # problem waiting for the ship to move before planning again
         self.flights = {}              # plan id -> flown value choices this run
         self.air_table = {}              # measured drag and lift by altitude, from all flights
-        for n in self.notes("air_model", 1):
+        for n in self.notes("air_steady", 1):
             self.air_table = json.loads(n["text"])
         self.air_unsaved = 0
         self.started, self.model_seconds, self.thought = time.time(), 0.0, ""
@@ -478,7 +513,7 @@ class Crew:
             out[p["id"]] = {**p, "elementId": n["elementId"], "version": n["version"], "flown": []}
         for n in self.notes("flight", 1000):
             f = json.loads(n["text"])
-            if f["plan"] in out:
+            if f["plan"] in out and f.get("run"):
                 out[f["plan"]]["flown"].append(f)
         return out
 
@@ -522,7 +557,7 @@ class Crew:
             g = gain(start, end)
             thrust = stage["main"] > 0 or stage["hover"] > 0
             useful = g["alt_km"] > 0.01 or g["east_m_s"] > 5 or g["pe_km"] > 1 or g["ap_km"] > 1
-            if end["landed"] or (thrust and g["east_m_s"] < -100) or not useful:
+            if end["landed"] or obs.get("rate", 0) > 0.05 or (thrust and g["east_m_s"] < -100) or not useful:
                 return
             record = {"key": key, "phase": phase(stage, start, end), "ok": True, "stage": stage,
                       "from": {k: start[k] for k in ("alt_m", "veast", "vspeed", "fuel_kg", "landed")},
@@ -653,7 +688,8 @@ class Crew:
     def rehearse(self, plan, obs):
         """Forecast every value choice inside the plan's own bounds; the four agents share out the
         calculation of where each one ends up on the common OSG Compute server. Best not yet flown first."""
-        flown = [f["values"] for f in plan.get("flown", [])] + self.flights.get(plan["id"], [])
+        flown = ([f["values"] for f in plan.get("flown", []) if f["ended"] not in ("replanned", "time_up")]
+                 + self.flights.get(plan["id"], []))
         flights = []
         for values in variants(plan):
             ends, path = predict.fly(to_policies(plan, values), obs, predict.air_factors(self.air_table))
@@ -750,7 +786,11 @@ class Crew:
     def lessons(self, query):
         """OSG's own ranked retrieval over the lessons of all runs, within a token budget."""
         r = self.osg.ask({"op": "context", "query": query, "tokens": 300})
-        return r.get("lessons") or None
+        found = r.get("lessons")
+        if not found:
+            hits = self.osg.ask({"op": "search", "kind": "lesson", "query": query, "n": 3}).get("items") or []
+            found = [h["text"][:300] for h in hits] or [n["text"][:300] for n in self.notes("lesson", 2)]
+        return found or None
 
     # ---- System 1 -------------------------------------------------------------
     def system1(self, state, instructions, criteria):
@@ -866,6 +906,9 @@ class Crew:
             self.stats["best_alt_m"] = max(self.stats["best_alt_m"], s["alt_m"])
             if not s["landed"]:
                 self.stats["best_pe_km"] = max(self.stats["best_pe_km"], s["pe_km"])
+                if self.plan and s["attempt"] == self.plan["attempt"]:
+                    best = self.plan["best"] or (s["ap_km"], s["pe_km"])
+                    self.plan["best"] = (max(best[0], s["ap_km"]), max(best[1], s["pe_km"]))
         for attempt, samples in by_attempt.items():
             for s in samples:
                 if self.last_sample and self.last_sample["attempt"] == s["attempt"]:
@@ -910,7 +953,7 @@ class Crew:
     def save_air(self, at_least):
         if self.air_unsaved >= at_least:
             self.air_unsaved = 0
-            self.note("engineer", "air_model", json.dumps(self.air_table, separators=(",", ":")))
+            self.note("engineer", "air_steady", json.dumps(self.air_table, separators=(",", ":")))
 
     def physics(self):
         """Engineer: OSG Compute checks every step flown since the last time. Where gravity and the
@@ -976,15 +1019,17 @@ class Crew:
         with ThreadPoolExecutor(3) as pool:
             found = dict(zip(ROLES, pool.map(lambda n: self.finding(n, obs, attempt, last, problem), ROLES)))
         stages, shown = self.blocks(obs)
+        offered, calculated = self.candidates(obs)
+        stages = {**stages, **offered}
         previous = self.previous_runs()
         failed_plan = last and {"plan": last["record"]["id"], "in_stage": last["stage"] + 1,
                                 "stages": chosen(last["record"], last["values"])}
-        situation = json.dumps({"now": brief(obs), "problem": problem, "failed_plan": failed_plan, "blocks": shown,
+        situation = fit({"now": brief(obs), "problem": problem, "calculated": calculated, "failed_plan": failed_plan, "blocks": shown,
                                 "revisions": self.revisions(), "osg_compute": self.calculations(obs),
                                 "previous_runs": previous, "similar_past": self.similar(obs),
                                 "rejected": [n["text"][:250] for n in self.notes("rejected", 2)],
                                 "lessons": self.lessons(problem),
-                                "findings": found}, separators=(",", ":"))[:7500]
+                                "findings": found})
         task = (f"{situation}\nYou are the commander and pilot. Write the flight plan that starts from the state in "
                 "`now`. Answer with the plan JSON only.")
         best, base = None, task
@@ -1006,7 +1051,7 @@ class Crew:
                 continue
             self.stats["plans_created"] += 1
             plan["id"] = f'{re.sub("[^a-z0-9]+", "-", plan["name"].lower())}-{self.a.run[-5:]}-{self.stats["plans_created"]}'
-            tried = self.rehearse(plan, obs)
+            plan, tried = self.with_finish(plan, self.rehearse(plan, obs), obs)
             if self.thought:
                 self.note("commander", "reasoning", json.dumps({"plan": plan["id"], "problem": problem[:200],
                           "reasoning": self.thought[-2400:]}))
@@ -1059,30 +1104,139 @@ class Crew:
                                                             separators=(",", ":")), requires=requires)
             policies.append({**p, **({"elementId": r["elementId"], "version": r["version"]} if r.get("ok") else {})})
         self.flights.setdefault(plan["id"], []).append(values)
-        self.plan = {"record": plan, "values": values, "policies": policies, "ends": ends, "stage": 0,
+        self.end_flight("replanned", obs)
+        self.plan = {"attempt": obs["attempt"], "best": None, "record": plan, "values": values, "policies": policies, "ends": ends, "stage": 0,
                      "from": obs, "log": []}
         return policies[0]
+
+    def end_flight(self, ended, end):
+        """What the plan in force reached while it was flying. Written once, also when it is replaced."""
+        if not self.plan or self.plan.get("closed"):
+            return
+        self.plan["closed"] = True
+        plan, best = self.plan["record"], self.plan["best"] or (end["ap_km"], end["pe_km"])
+        flight = {"run": self.a.run, "plan": plan["id"], "values": self.plan["values"], "attempt": self.plan["attempt"],
+                  "ended": ended, "stage": self.plan["stage"] + 1, "best_ap_km": best[0], "best_pe_km": best[1],
+                  "end": brief(end)}
+        requires = [{"elementId": plan["elementId"], "version": plan["version"]}] if plan.get("elementId") else []
+        self.note("historian", "flight", json.dumps(flight, separators=(",", ":")), requires=requires)
+        self.log({"flight": flight})
 
     def close_flight(self, obs, attempt):
         """After a restart: learn from the flight before deciding again."""
         if not self.plan:
             return
         lines = [json.loads(x) for x in (self.io / "restarts.jsonl").read_text().splitlines()]
-        end, plan = lines[-1], self.plan["record"]
-        flown = [s for s in self.osg.ask({"op": "recent", "run": self.a.run, "attempt": attempt, "n": 1000}).get("samples", [])]
-        flown = [s for s in flown if not s["landed"]] or [end]
-        flight = {"run": self.a.run, "plan": plan["id"], "values": self.plan["values"], "attempt": attempt, "ended": obs["restart"],
-                  "stage": self.plan["stage"] + 1, "best_ap_km": max(s["ap_km"] for s in flown),
-                  "best_pe_km": max(s["pe_km"] for s in flown), "end": brief(end)}
-        requires = [{"elementId": plan["elementId"], "version": plan["version"]}] if plan.get("elementId") else []
-        self.note("historian", "flight", json.dumps(flight, separators=(",", ":")), requires=requires)
-        self.log({"flight": flight})
+        self.end_flight(obs["restart"], lines[-1])
         self.save_air(1)
         self.keep_receipts()
         self.debrief()
 
+    # ---- calculated climbs ------------------------------------------------------
+    def candidates(self, obs):
+        """A grid of pitch profiles flown in the forecast from here. Those that end in orbit after a coast
+        and a burn are offered to the commander, stage by stage, as blocks it can use."""
+        factors = predict.air_factors(self.air_table)
+        lead = [stage(0, 1, 0, 0, 1, "altitude_m", 200)] if obs["landed"] else []
+        fly = lambda stages, air: predict.fly(to_policies({"id": "calc", "why": "", "stages": stages, "vary": []}, []),
+                                              obs, air)[0][-1]
+        climbs = []
+        for p0, p1, ramp in itertools.product((80, 60, 45, 30, 20), (20, 10, 5, 0, -5, -10), (60, 120, 200)):
+            stages = lead + [stage(1, 0, p0, p1, ramp, "apoapsis_km", 201)]
+            end = fly(stages, factors)
+            if end["event"] == "apoapsis_reached" and end["vspeed"] > -20:
+                climbs.append((end["veast"], p0, p1, ramp, stages, end))
+        climbs.sort(key=lambda c: -c[0])      # fastest eastward first: the others need too long a last burn
+        found = []
+        for k, (_, p0, p1, ramp, stages, end) in enumerate(climbs[:16]):
+            f = self.finishing_from(AGENTS[k % 4], end)
+            if not finishable(end, f):
+                continue
+            full = stages + finish_stages(f)
+            last, clean = fly(full, factors), fly(full, {})
+            if last["pe_km"] >= 200 and last["ap_km"] < 990:
+                found.append((clean["pe_km"] >= 200, last["fuel_kg"], p0, p1, ramp, full, last))
+        found.sort(key=lambda c: (c[0], c[1]), reverse=True)
+        chosen_ones = list({c[2]: c for c in reversed(found)}.values())      # one per starting pitch
+        chosen_ones.sort(key=lambda c: (c[0], c[1]), reverse=True)
+        stages, shown = {}, []
+        for n, (robust, fuel, p0, p1, ramp, full, last) in enumerate(chosen_ones[:3], 1):
+            names = [f"c{n}s{j}" for j in range(1, len(full) + 1)]
+            stages.update(zip(names, full))
+            shown.append({"candidate": f"c{n}", "write_stages": [{"use": x} for x in names],
+                          "climb_pitch": f"{p0} to {p1} over {ramp} s", "forecast_pe_km": last["pe_km"],
+                          "forecast_ap_km": last["ap_km"], "fuel_left_kg": fuel, "also_orbit_without_measured_air": robust})
+        if shown:
+            self.note("navigator", "candidates", json.dumps({"run": self.a.run, "from": brief(obs),
+                      "orbit_forecasts": len(found), "best": shown}, separators=(",", ":")))
+        return stages, shown
+
+    def with_finish(self, plan, tried, obs):
+        """A plan that climbs far enough but lacks the last burn gets the calculated coast and burn."""
+        if tried[0] > 0:
+            return plan, tried
+        stages = chosen(plan, tried[1])
+        while stages and not stages[-1]["main"] and not stages[-1]["hover"]:
+            stages.pop()
+        if not stages:
+            return plan, tried
+        base = {**plan, "stages": stages, "vary": []}
+        end = predict.fly(to_policies(base, []), obs, predict.air_factors(self.air_table))[0][-1]
+        if end["event"] == "hits_ground":
+            return plan, tried
+        f = self.finishing_from("engineer", end)
+        if not finishable(end, f):
+            return plan, tried
+        longer = {**base, "id": plan["id"] + "-f", "stages": stages + finish_stages(f)}
+        if "blocks" in plan:
+            longer["blocks"] = {i: b for i, b in plan["blocks"].items() if i <= len(stages)}
+        better = self.rehearse(longer, obs)
+        return (longer, better) if better and better[0] > 0 else (plan, tried)
+
+    def calculated_finish(self, obs):
+        """In the air with the climb done: coast to apoapsis and burn, by calculation alone."""
+        if obs["landed"] or obs["vspeed"] <= -20 or obs["pe_km"] >= 200:
+            return None
+        f = self.finishing_from("navigator", obs)
+        if not finishable(obs, f):
+            return None
+        self.stats["plans_created"] += 1
+        plan = {"id": f'finish-{self.a.run[-5:]}-{self.stats["plans_created"]}', "name": "finish",
+                "why": "coast to apoapsis and burn prograde", "stages": finish_stages(f), "vary": []}
+        tried = self.rehearse(plan, obs)
+        if not tried or tried[0] <= 0:
+            return None
+        r = self.note("navigator", "plan", json.dumps({**plan, "problem": "climb done", "on_pad": 0}, separators=(",", ":")))
+        plan.update(elementId=r.get("elementId"), version=r.get("version"), flown=[])
+        return self.start_plan(plan, tried, obs)
+
+    def carry_on(self, obs, why, max_s):
+        """Wait without cutting the engines: a stage interrupted by a warning keeps flying."""
+        if self.leg and obs["event"].startswith("warning: "):
+            p = {k: v for k, v in self.slice(obs).items() if k != "expected"}
+            return {**p, "name": "continue", "why": why, "max_s": max_s}
+        return clean_policy({"name": "coast", "why": why, "max_s": max_s})
+
+    def on_course(self, obs):
+        """True when the forecast of the rest of the plan still gets the apoapsis to 200 km."""
+        if not self.plan or not self.leg or "expected" not in self.leg["policy"]:
+            return False
+        p, done = self.leg["policy"], obs["t"] - self.leg["t0"]
+        now = {**p, "pitch0": p["pitch0"] + (p["pitch1"] - p["pitch0"]) * min(1.0, done / p["ramp_s"]),
+               "ramp_s": max(1, p["ramp_s"] - done), "max_s": max(1, p["max_s"] - done)}
+        ends, path = predict.fly([now] + self.plan["policies"][self.plan["stage"] + 1:], obs,
+                                 predict.air_factors(self.air_table))
+        last = ends[-1]
+        floor = min(obs["alt_m"] - 5000, 30000)
+        return (last["event"] != "hits_ground" and max(last["ap_km"], last["pe_km"]) >= 200
+                and all(x[2] >= floor for x in path))
+
     def next_plan(self, problem, obs, attempt, fresh):
         """Refine a known plan by calculation, or escalate to System 2."""
+        if not fresh:
+            policy = self.calculated_finish(obs)
+            if policy:
+                return policy, "calculation"
         if fresh:                                            # on the pad: known plans can be reused
             options = {}
             known = list(self.plans().items())
@@ -1113,7 +1267,7 @@ class Crew:
                     return self.start_plan(plan, tried, obs), "system1+calculation"
         elif obs["t"] - self.planned_t < 30:                 # exact rule: let the flight move on first
             self.coasting = problem
-            return clean_policy({"name": "coast", "why": "move before planning again", "max_s": 30}), "rule"
+            return self.carry_on(obs, "move before planning again", 30), "rule"
         else:
             self.planned_t = obs["t"]
         try:
@@ -1123,8 +1277,10 @@ class Crew:
             best = None
         if best:
             return self.start_plan(*best, obs), "system2"
+        policy = self.carry_on(obs, "no plan available", 5)
+        self.end_flight("replanned", obs)
         self.plan = None
-        return clean_policy({"name": "hold", "why": "no plan available", "max_s": 5}), "fallback"
+        return policy, "fallback"
 
     def warning(self, obs):
         """What a pilot would notice on the instruments since the last check, or None."""
@@ -1140,13 +1296,14 @@ class Crew:
             found.append(("west", f"the engines are pushing you WEST: veast went from {before:.0f} to {east:.0f} m/s"))
         if dt >= 5 and thrust and east > -408 and (obs["pe_km"] - prev["pe_km"]) / dt < -0.5:
             found.append(("periapsis", f'periapsis is falling under thrust: {prev["pe_km"]:.0f} to {obs["pe_km"]:.0f} km'))
-        if obs["vspeed"] < -50 and obs["alt_m"] < 100000:
+        if obs["vspeed"] < -50 and obs["alt_m"] < 100000 and not self.on_course(obs):
             found.append(("falling", f'falling into the air: altitude {obs["alt_m"] / 1000:.0f} km, vspeed {obs["vspeed"]:.0f} m/s'))
         if obs["dynp_pa"] > 60000:
             found.append(("pressure", f'air pressure is dangerous: {obs["dynp_pa"] / 1000:.0f} kPa'))
         apt = obs.get("apt_s", -1)
         burning_up = obs["main"] > 0 and obs["pe_km"] > prev["pe_km"]
-        if 200 <= obs["ap_km"] < 1000 and 0 <= apt <= 600 and obs["vspeed"] > -50 and not burning_up:
+        burn_planned = self.plan and any(p["until_pe_km"] for p in self.plan["policies"][self.plan["stage"]:])
+        if not burn_planned and 200 <= obs["ap_km"] < 1000 and 0 <= apt <= 600 and obs["vspeed"] > -50 and not burning_up:
             f = self.finishing_from("navigator", obs)
             if (f.get("apoapsis_reaches_200km") and 0 < f["finishing_burn_m_s"] <= calc.SHORT_BURN
                     and apt <= f["burn_seconds"] / 2 + 120):
@@ -1267,10 +1424,7 @@ class Crew:
                 attempt = obs["attempt"]
             if obs["pe_km"] >= 200 and obs["ap_km"] < 1000 and obs["main"] == 0 and obs["hover"] == 0:
                 self.stats["orbit"] = True
-                if self.plan:
-                    self.note("historian", "flight", json.dumps({"run": self.a.run, "plan": self.plan["record"]["id"], "values": self.plan["values"],
-                              "attempt": attempt, "ended": "ORBIT", "stage": self.plan["stage"] + 1,
-                              "best_ap_km": obs["ap_km"], "best_pe_km": obs["pe_km"], "end": brief(obs)}))
+                self.end_flight("ORBIT", obs)
                 self.note("harness", "lesson", f'ORBIT reached: pe {obs["pe_km"]} km, ap {obs["ap_km"]} km, '
                           f'attempt {attempt}.', "orbit")
                 break
@@ -1284,6 +1438,8 @@ class Crew:
             print(f'#{obs["seq"]} a{attempt} {obs["event"]} alt {obs["alt_m"]:.0f} m ap {obs["ap_km"]:.1f} km '
                   f'-> {policy["name"]} ({source})', flush=True)
         self.ingest()
+        if seen:
+            self.end_flight("time_up", self.obs)
         self.stats["physics"] = self.physics()
         self.save_air(1)
         while self.receipts:

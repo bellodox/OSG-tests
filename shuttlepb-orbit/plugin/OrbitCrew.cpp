@@ -250,6 +250,7 @@ private:
       v->GetElements(v->GetSurfaceRef(), el, &p, 0, FRAME_EQU);
       if (el.e < 1.0 && p.ApT <= cmd.untilApT) return "apoapsis_time_reached";
     }
+    if (t >= 20.0 && v->GroundContact() && std::hypot(vel.x, vel.z) < 1.0) return "not_moving";
     return t >= cmd.maxS ? "heartbeat" : nullptr;
   }
 
@@ -279,10 +280,11 @@ private:
       surfaces(0, 0, 0);
       return;
     }
+    // The linear groups above have just reset every RCS thruster; rotation is added on top of them.
     const THGROUP_TYPE rot[] = {THGROUP_ATT_PITCHUP, THGROUP_ATT_PITCHDOWN, THGROUP_ATT_YAWLEFT,
                                 THGROUP_ATT_YAWRIGHT, THGROUP_ATT_BANKLEFT, THGROUP_ATT_BANKRIGHT};
-    for (auto g : rot) v->SetThrusterGroupLevel(g, 0);
-    if (v->GroundContact()) return;
+    // On the ground the stick is used only for a take-off roll (main engine on or nose commanded up).
+    if (v->GroundContact() && cmd.main <= 0 && cmd.pitch1 <= 1) { surfaces(0, 0, 0); return; }
 
     const double k = clampd((simt - policyStart) / cmd.ramp, 0, 1);
     const double th = (cmd.pitch0 + (cmd.pitch1 - cmd.pitch0) * k) * D2R, ps = cmd.heading * D2R;
@@ -304,7 +306,12 @@ private:
       const THGROUP_TYPE minus = i == 0 ? rot[1] : (i == 1 ? rot[3] : rot[4]);
       v->IncThrusterGroupLevel(l[i] >= 0 ? plus : minus, std::fabs(l[i]));
     }
-    surfaces(l[0], l[1], l[2]);
+    // Control surfaces help only in forward flight. In a vertical climb they act as an air brake on the
+    // tail that pitches the nose up whichever way they are set, harder than the RCS can hold.
+    const bool forward = v->GetAirspeed() > 30.0 && std::fabs(v->GetAOA()) < 15.0 * D2R &&
+                         std::fabs(v->GetSlipAngle()) < 15.0 * D2R;
+    const double g = forward ? clampd(10000.0 / (v->GetDynPressure() + 1.0), 0, 1) : 0.0;
+    surfaces(l[0] * g, l[1] * g, l[2] * g);
   }
 
   void check(double simt, double simdt) {

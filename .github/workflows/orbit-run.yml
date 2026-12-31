@@ -16,7 +16,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 360
     env:
-      MINUTES: ${{ inputs.minutes || '335' }}
+      MINUTES: ${{ inputs.minutes }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/checkout@v7
@@ -48,6 +48,9 @@ jobs:
           USE_TF: "0"
           PYTHONUTF8: "1"
         run: |
+          if (-not $env:MINUTES) {      # a push names the length in the trigger file, for example "40 minutes"
+            $env:MINUTES = if ((Get-Content shuttlepb-orbit/trigger -Raw) -match '(\d+) minutes') { $Matches[1] } else { '335' }
+          }
           ./shuttlepb-orbit/run.ps1 -Sim sim -Llama llama -Model "$pwd/granite.gguf" `
             -Multi "$pwd/shuttlepb-orbit/runtime/multi" -Compute "$pwd/shuttlepb-orbit/runtime/compute" `
             -Data "$pwd/shuttlepb-orbit/data" -Out out -Run "run-$env:GITHUB_RUN_ID" -Minutes $env:MINUTES
