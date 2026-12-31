@@ -12,6 +12,13 @@ Sources: SpaceXpanse Metaverse Simulator user manual (`Doc/SpaceXpanse.txt`) and
 - To detect apoapsis while coasting, set min_vspeed to 0: the policy ends when the climb stops.
 - Attitude thrusters and rotation damping are handled by System 0.
 
+## Telemetry and engine directions
+- veast, vnorth: ground speed with direction, m/s. Negative veast means moving west. hspeed is size only.
+- aoa: angle of attack in degrees. pitch: nose above horizon. heading: where the nose points, not
+  where the ship moves.
+- Main engine pushes along the nose (heading 90: east). Hover engine pushes along ship up, so nose-up
+  pitch tilts it backward (west) and nose-down pitch tilts it forward (east).
+
 ## ShuttlePB (from its source)
 - Empty 500 kg, fuel 750 kg, main engine 30000 N along the nose, hover engine 15000 N along ship
   up, RCS 200 N per thruster, exhaust velocity 50000 m/s (main at full uses 0.6 kg/s, hover 0.3 kg/s).

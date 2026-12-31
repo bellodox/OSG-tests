@@ -20,7 +20,13 @@ import predict
 MISSION = """MISSION: fly ShuttlePB PB-01 from the pad at Cape Canaveral to an Earth orbit with
 periapsis at least 200 km, apoapsis under 990 km and engines off. Vehicle: empty 500 kg, full fuel
 750 kg, main engine 30000 N along the nose, hover engine 15000 N along ship up, exhaust velocity
-50000 m/s, small wings (air matters below 80 km). Heading is held at 90 (east).
+50000 m/s, small wings (air matters below 80 km). Heading is held at 90: the NOSE points east, whichever way the ship is actually moving.
+Main engine pushes along the nose: at pitch 0..90 it accelerates you EAST (and up). Hover engine
+pushes along ship up: pitching the nose up tilts it backward, so hover with positive pitch
+accelerates you WEST; hover with negative pitch (nose below horizon) accelerates you east.
+Telemetry: veast and vnorth are ground speed with direction in m/s (negative veast = moving WEST);
+hspeed is only the size. aoa is angle of attack. The planet turns east (408 m/s at the pad), so
+orbit needs veast of about +7380 m/s at 200 km.
 You do not steer step by step. You write a FLIGHT PLAN: 1 to 7 stages flown in order by System 0.
 Stage fields: main 0..1, hover 0..1, pitch0 and pitch1 (degrees above the horizon, -90..90; pitch
 moves from pitch0 to pitch1 over ramp_s seconds), until and value (when the stage ends):
@@ -135,7 +141,7 @@ def last_json(text, keys):
 
 
 def brief(o):
-    return {k: o.get(k) for k in ("t", "alt_m", "vspeed", "hspeed", "pitch", "fuel_kg", "pe_km", "ap_km",
+    return {k: o.get(k) for k in ("t", "alt_m", "vspeed", "hspeed", "veast", "vnorth", "aoa", "pitch", "fuel_kg", "pe_km", "ap_km",
                                   "dynp_pa", "landed", "event", "restart")}
 
 
@@ -224,19 +230,23 @@ class Crew:
                       "model_calls": 0, "empty_replies": 0, "tool_calls": 0, "tool_errors": 0,
                       "plans_created": 0, "second_opinions": 0, "system1_seconds": 0.0, "refinements": 0, "predicted_flights": 0,
                       "restarts": 0, "best_alt_m": 0, "best_pe_km": -1e9, "orbit": False}
-        if not self.osg.ask({"op": "notes", "kind": "knowledge", "limit": 1})["items"]:
-            for fact in json.loads((here.parent / "knowledge.json").read_text(encoding="utf-8")):
+        # Add whatever the OSG store does not hold yet, so new knowledge reaches a store that has old runs.
+        known = {n["text"] for n in self.notes("knowledge", 100)}
+        for fact in json.loads((here.parent / "knowledge.json").read_text(encoding="utf-8")):
+            if fact not in known:
                 self.note("harness", "knowledge", fact)
-        if not self.notes("manual", 1):
-            text = (here.parent / "flight-manual.md").read_text(encoding="utf-8").split("\n## License")[0]
-            for section in text.split("\n## ")[1:]:
-                title, chunk = section.split("\n", 1)[0], ""
-                for line in section.split("\n")[1:]:          # one OSG record holds about 3000 characters
-                    if len(chunk) + len(line) > 2600:
-                        self.note("harness", "manual", f"## {title}\n{chunk}")
-                        chunk = ""
-                    chunk += line + "\n"
-                self.note("harness", "manual", f"## {title}\n{chunk}".strip())
+        titles = {n["text"].split("\n", 1)[0] for n in self.notes("manual", 40)}
+        text = (here.parent / "flight-manual.md").read_text(encoding="utf-8").split("\n## License")[0]
+        for section in text.split("\n## ")[1:]:
+            title, chunk = section.split("\n", 1)[0], ""
+            if f"## {title}" in titles:
+                continue
+            for line in section.split("\n")[1:]:          # one OSG record holds about 3000 characters
+                if len(chunk) + len(line) > 2600:
+                    self.note("harness", "manual", f"## {title}\n{chunk}")
+                    chunk = ""
+                chunk += line + "\n"
+            self.note("harness", "manual", f"## {title}\n{chunk}".strip())
         self.seed_manual(here.parent / "simulator-manual.md")
         # the shared text is read by Granite once, before the first decision
         self.shared = f"{MISSION}\nFLIGHT MANUAL:\n{self.manual()}\n{PLAN_HELP}"
@@ -258,7 +268,7 @@ class Crew:
 
     def manual(self):
         """The flight manual as stored in OSG. Every System 2 agent reads it."""
-        return "\n".join(n["text"] for n in self.notes("manual", 20))
+        return "\n".join(n["text"] for n in self.notes("manual", 40))
 
     def seed_manual(self, path):
         """The whole simulator manual, once per OSG store, as records of one section part each."""
@@ -372,7 +382,7 @@ class Crew:
 
         def miss(drag):
             ends, _ = predict.fly(policies, start, drag)
-            return sum(abs(e["ap_km"] - o["ap_km"]) + abs(e["hspeed"] - o["hspeed"]) / 10 for e, o in zip(ends, seen))
+            return sum(abs(e["ap_km"] - o["ap_km"]) + abs(e["veast"] - o.get("veast", o["hspeed"])) / 10 for e, o in zip(ends, seen))
         scores = {d: miss(d) for d in (1.0, 0.9, 1.1, 0.8, 1.2, 0.7, 1.35, 0.6, 1.5, 1.75, 2.0)}
         if max(scores.values()) - min(scores.values()) < 0.5:
             return                                           # this flight says nothing about drag
@@ -480,15 +490,15 @@ class Crew:
         """What each agent works out from OSG without Granite."""
         what, data = self.observe(name, obs, attempt, problem)
         if name == "navigator" and last:
-            own = [{"stage": i + 1, "predicted": {k: e[k] for k in ("alt_m", "hspeed", "ap_km", "pe_km", "event")},
-                    "flown": {k: o[k] for k in ("alt_m", "hspeed", "ap_km", "pe_km", "event")}}
+            own = [{"stage": i + 1, "predicted": {k: e.get(k) for k in ("alt_m", "veast", "ap_km", "pe_km", "event")},
+                    "flown": {k: o.get(k) for k in ("alt_m", "veast", "ap_km", "pe_km", "event")}}
                    for i, (e, o) in enumerate(zip(last["ends"], last["log"]))]
         elif name == "engineer":
             own = {"drag_factor_from_flights": self.drag, "full_main_engine_acceleration_m_s2": {
                 "now": round(predict.MAIN / obs["mass_kg"], 1), "empty": 60.0},
-                "speed_still_needed_m_s": round(7790 - 408 - obs["hspeed"]),
+                "speed_still_needed_m_s": round(7790 - 408 - obs.get("veast", obs["hspeed"])),
                 "seconds_of_full_main_thrust_for_it": round((obs["mass_kg"] - obs["mass_kg"] / math.exp(
-                    max(0, 7382 - obs["hspeed"]) / predict.VEX)) / 0.6)}
+                    max(0, 7382 - obs.get("veast", obs["hspeed"])) / predict.VEX)) / 0.6)}
         elif name == "historian":
             own = {i: self.summary(p) for i, p in list(self.plans().items())[-5:]}
         else:

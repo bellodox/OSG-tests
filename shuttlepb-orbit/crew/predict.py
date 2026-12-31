@@ -48,7 +48,7 @@ def orbit(h, vu, ve):
 
 def fly(stages, start, drag=1.0):
     """Fly policies from an observation. Returns the state at each stage end and the path."""
-    h, vu, ve = start["alt_m"], start["vspeed"], start["hspeed"]
+    h, vu, ve = start["alt_m"], start["vspeed"], start.get("veast", start["hspeed"])
     fuel, pitch, landed = start["fuel_kg"], start["pitch"], bool(start["landed"])
     t, ends, path, q = 0.0, [], [], 0.0
     for p in stages:
@@ -115,7 +115,7 @@ def fly(stages, start, drag=1.0):
                 event = "altitude_reached"
             elif ts >= p["max_s"]:
                 event = "heartbeat"
-        ends.append({"t": round(t, 1), "alt_m": round(h, 1), "vspeed": round(vu, 1), "hspeed": round(ve, 1),
+        ends.append({"t": round(t, 1), "alt_m": round(h, 1), "vspeed": round(vu, 1), "hspeed": round(abs(ve), 1), "veast": round(ve, 1),
                      "pitch": round(pitch, 1), "fuel_kg": round(fuel, 1), "pe_km": round(pe, 1),
                      "ap_km": round(ap, 1), "dynp_pa": round(q, 1), "landed": int(landed), "event": event})
         if event in ("hits_ground", "fuel_empty", "too_high") or pe >= 200:
