@@ -3,7 +3,7 @@ name: ShuttlePB orbit - crew run
 on:
   workflow_dispatch:
     inputs:
-      minutes: { description: "crew wall-clock minutes", default: "20" }
+      minutes: { description: "crew wall-clock minutes", default: "10" }
   push:
     branches: [orbit-test]
     paths: ["shuttlepb-orbit/runtime/**", "shuttlepb-orbit/trigger", ".github/workflows/orbit-run.yml"]
@@ -16,7 +16,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 80
     env:
-      MINUTES: ${{ inputs.minutes || '20' }}
+      MINUTES: ${{ inputs.minutes || '10' }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/checkout@v7
