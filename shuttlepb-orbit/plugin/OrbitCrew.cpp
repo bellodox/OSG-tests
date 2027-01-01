@@ -333,7 +333,15 @@ private:
   // Time acceleration only where a player may use it safely: engines off, out of the air.
   void accelerate() {
     const bool calm = cmd.main <= 0 && cmd.hover <= 0 && !v->GroundContact() && v->GetAltitude() > 1.0e5;
-    const double want = calm ? cmd.warp : 1.0;
+    double want = calm ? cmd.warp : 1.0;
+    // Rotation left over when the steps turn long grows until the ship's state is no longer a number. As a player
+    // does, press Kill Rotation and wait for it before accelerating time.
+    if (want > 10.0 && oapiGetTimeAcceleration() <= 10.0) {
+      VECTOR3 w;
+      v->GetAngularVel(w);
+      if (length(w) > 0.002) { v->ActivateNavmode(NAVMODE_KILLROT); want = 1.0; }
+      else if (cmd.mode == 0) v->DeactivateNavmode(NAVMODE_KILLROT);
+    }
     if (oapiGetTimeAcceleration() != want) oapiSetTimeAcceleration(want);
   }
 
@@ -471,7 +479,11 @@ private:
 
     // Under strong time acceleration one step lasts seconds: steering by the stick would overshoot further each step.
     // The step still in force decides, as it stays long for a frame after the acceleration is lowered.
-    if ((cmd.mode == 0 || cmd.mode == 8) && oapiGetSimStep() > 0.15) { surfaces(0, 0, 0); return; }
+    const bool hurried = cmd.warp > 10.0 && cmd.main <= 0 && cmd.hover <= 0 && v->GetAltitude() > 1.0e5;
+    if ((cmd.mode == 0 && hurried) || ((cmd.mode == 0 || cmd.mode == 8) && oapiGetSimStep() > 0.15)) {
+      surfaces(0, 0, 0);
+      return;
+    }
 
     if (cmd.mode > 0 && cmd.mode <= NAVMODE_HOLDALT) {      // the autopilot flies the attitude, as when a player presses its button
       surfaces(0, 0, 0);

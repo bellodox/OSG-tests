@@ -109,6 +109,9 @@ o = fly(600, warp=10)
 o = fly(depart.burn_seconds(3100, o["fuel_kg"]), main=1)
 burnt = o
 print(json.dumps(burnt))
+o = fly(1.5, mode=0)                                  # leave the ship turning, then accelerate time at once
+spun = o["rate"]
+print(f"turning at {spun} rad/s when the long coast is asked for")
 goal_t, worst = burnt["t"] + 3 * 86400, burnt["tgt_alt_km"]
 while o["t"] < goal_t - 1 and o["attempt"] == burnt["attempt"]:
     o = fly(min(3600, goal_t - o["t"]), mode=0, warp=1000)
@@ -122,6 +125,7 @@ before = o["tgt_speed"]
 o = fly(10, main=1, mode=8)
 print(f"mode 8 burn: speed relative to the Moon {before:.0f} -> {o['tgt_speed']:.0f} m/s, time to closest {o.get('tgt_pet_s')} s")
 long_checks = {
+    "a turning ship survives time acceleration": spun > 0.005 and math.isfinite(o["rate"]) and math.isfinite(o["fuel_kg"]),
     "burning against the Moon-relative motion slows the ship": before - o["tgt_speed"] > 200 and "tgt_pet_s" in o,
     "parking orbit restored": abs(parked["pe_km"] - 250) < 30 and abs(parked["ap_km"] - 250) < 30
         and abs(parked["fuel_kg"] - 500) < 1,
