@@ -56,7 +56,10 @@ import moon
 def exact(_, args):       # stands in for OSG Compute: the same series, evaluated here
     from fractions import Fraction
     t = Fraction(int(args["domain"][0][0]), int(args["domain"][0][1]))
-    v = sum(Fraction(int(n), int(d)) * t ** k for k, (n, d) in enumerate(args["coefficients"]))
+    v = 0.0
+    for n, d in reversed(args["coefficients"]):
+        v = v * float(t) + int(n) / int(d)
+    v = Fraction(v)
     return {"receipt": {"body": {"bounds": [[v.numerator, v.denominator]]}}}
 
 
@@ -68,6 +71,61 @@ probe[0:6] = [4.0e7, 0, 0, 0, 3157.0, 0]      # the ship stands on the pad: a fa
 end, _best = moon.coast(exact, probe, span)
 miss = math.dist(end[6:9], before[-1]["tgt_r"]) / 1000.0
 print(f"Moon forecast over {span:.0f} simulated s: {miss:.2f} km from the simulator's Moon")
+
+# A departure as the crew flies it (parking orbit, burn), then three days at 1000 times: simulator against forecast.
+import depart
+
+
+def observe():
+    global seen
+    stop = time.time() + 60
+    while time.time() < stop:
+        try:
+            o = json.loads((io / "obs.json").read_text())
+            if o["seq"] != seen:
+                seen = o["seq"]
+                return o
+        except (OSError, ValueError):
+            pass
+        time.sleep(0.01)
+    raise SystemExit("FAIL the plugin stopped answering")
+
+
+def fly(seconds, **k):
+    (io / "cmd.txt").write_text(depart.command(seen, seconds, **k))
+    return observe()
+
+
+o = dict(last, seq=seen)
+attempt = o["attempt"]
+(io / "restore.txt").write_text(depart.restore_line(o, 130))
+for _ in range(20):
+    o = fly(0.2)
+    if o["attempt"] != attempt:
+        break
+parked = o
+print(json.dumps(parked))
+o = fly(600, warp=10)
+o = fly(depart.burn_seconds(3100, o["fuel_kg"]), main=1)
+burnt = o
+print(json.dumps(burnt))
+goal_t, worst = burnt["t"] + 3 * 86400, burnt["tgt_alt_km"]
+while o["t"] < goal_t - 1 and o["attempt"] == burnt["attempt"]:
+    o = fly(min(3600, goal_t - o["t"]), mode=0, warp=1000)
+print(json.dumps(o))
+end, best = moon.coast(exact, moon.state_of(burnt), o["t"] - burnt["t"])
+drift = math.dist(end[0:3], o["r"]) / 1000.0
+print(f"long coast: {(o['t'] - burnt['t']) / 3600:.1f} h; ship {drift:.0f} km from the forecast, "
+      f"Moon {math.dist(end[6:9], o['tgt_r']) / 1000.0:.1f} km")
+long_checks = {
+    "parking orbit restored": abs(parked["pe_km"] - 250) < 30 and abs(parked["ap_km"] - 250) < 30
+        and abs(parked["fuel_kg"] - 500) < 1,
+    "departure burn raises the orbit towards the Moon": burnt["ap_km"] > 100000 or burnt["ecc"] > 0.9,
+    "three-day coast matches the forecast within 3000 km": drift < 3000 and o["attempt"] == burnt["attempt"],
+}
+checks.update(long_checks)
+for name, ok in long_checks.items():
+    print("PASS" if ok else "FAIL", name)
 assert all(len(p.split()) in (18, 19, 20) for p in PLAN) and len(LIVE.split()) == 19 and len(FAST.split()) == 20
 checks = {
     "time acceleration of 10 on a live coast": 6 < rate < 12.5,
@@ -86,5 +144,6 @@ checks = {
     "back on the pad with full fuel": last["landed"] == 1 and abs(last["fuel_kg"] - 750) < 1,
 }
 for name, ok in checks.items():
-    print("PASS" if ok else "FAIL", name)
+    if name not in long_checks:
+        print("PASS" if ok else "FAIL", name)
 sys.exit(0 if all(checks.values()) else 1)

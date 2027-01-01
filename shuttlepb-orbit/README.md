@@ -210,11 +210,15 @@ forecast and planning faults. It is not loaded. `data/` started empty again with
 With `empty records` in the trigger file a run starts with nothing stored. It keeps what it learns in
 `results/run-<id>/data`, and `data/` stays as it is.
 
-## Moon crossing (being built)
+## Moon departure (being built)
 
-The crew is to work out the crossing itself. Done so far:
+The crew works out the departure by trying (`crew/depart.py`):
 
-- The plugin reports where the ship, the Moon and the Sun are (`r`, `v`, `tgt_r`, `tgt_v`, `sun_r`, `sun_v`) when the goal's body is not the Earth.
-- `crew/moon.py` forecasts a coast under Earth, Moon and Sun gravity, with OSG Compute evaluating each step, and gives the closest pass of the Moon. Against a precise integrator on the development machine, two 4-day passes differed by about 2 km.
+- Each attempt starts in a 250 km circular orbit in the Moon's orbital plane, with 500 kg fuel. The plugin places the ship there; this is a set starting point, not an orbit the crew flew.
+- The crew chooses when to burn (how far ahead the Moon is) and how hard (m/s). The score is how close the ship then passes the Moon, forecast with OSG Compute under Earth, Moon and Sun gravity.
+- Every attempt is stored in OSG Multi. The next one changes the best stored attempt: a reflex repeats a change that just worked, otherwise Laya picks.
+- A pass between 50 and 1000 km is then flown to the Moon at up to 1000 times time acceleration.
 
-Not done: the forecast has not yet been checked against the simulator, the crew has no departure action or Moon score, attempts do not yet start from a saved Earth orbit, and the braking burn into Moon orbit is missing.
+Set by code, not learned: the starting orbit, the first guess, the list of changes and their step sizes. Granite takes no part.
+
+To run it, put `moon` in `shuttlepb-orbit/trigger`; its records are kept in `shuttlepb-orbit/moon-data`. Not done: braking into Moon orbit.

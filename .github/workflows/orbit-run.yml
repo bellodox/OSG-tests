@@ -57,7 +57,10 @@ jobs:
           if ((Get-Content shuttlepb-orbit/trigger -Raw) -match 'empty records') { $data = "shuttlepb-orbit/results/run-$env:GITHUB_RUN_ID/data" }
           New-Item -ItemType Directory -Force $data | Out-Null
           "DATA=$data" >> $env:GITHUB_ENV
-          ./shuttlepb-orbit/run.ps1 -Sim sim -Llama llama -Model "$pwd/granite.gguf" `
+          # "moon" in the trigger file: the crew works out the departure for the Moon
+          $goal = if ((Get-Content shuttlepb-orbit/trigger -Raw) -match '\bmoon\b') { "moon-orbit" } else { "earth-orbit" }
+          if ($goal -eq "moon-orbit" -and $data -eq "shuttlepb-orbit/data") { $data = "shuttlepb-orbit/moon-data"; New-Item -ItemType Directory -Force $data | Out-Null; "DATA=$data" >> $env:GITHUB_ENV }
+          ./shuttlepb-orbit/run.ps1 -Goal $goal -Sim sim -Llama llama -Model "$pwd/granite.gguf" `
             -Multi "$pwd/shuttlepb-orbit/runtime/multi" -Compute "$pwd/shuttlepb-orbit/runtime/compute" `
             -Data "$pwd/$data" -Out out -Run "run-$env:GITHUB_RUN_ID" -Minutes $env:MINUTES
       - name: Keep the OSG data in this branch

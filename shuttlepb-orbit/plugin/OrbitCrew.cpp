@@ -9,7 +9,8 @@
 // ORBIT_TARGET names the body of the goal (its instruments are added when it is not the Earth) and
 // ORBIT_CEILING_KM the height above which the ship is put back on the pad.
 // Save points: every observation carries the ship's state in the planet's rotating frame and its fuel.
-// restore.txt beside cmd.txt puts that state back (kind 1) or returns the ship to the pad (kind 0).
+// restore.txt beside cmd.txt puts that state back (kind 1), returns the ship to the pad (kind 0) or puts it at a
+// position and speed in the non-turning axes with a fuel load (kind 2: flight time, 3, 3, kg).
 #define STRICT
 #include <windows.h>
 #include <algorithm>
@@ -91,7 +92,7 @@ private:
   const char* pending = nullptr;
   const char* event = "start";
   std::string why_;
-  bool airborne = false, wasAirborne = false, restoring = false, restored = false;
+  bool airborne = false, wasAirborne = false, restoring = false, restored = false, inertial = false;
   bool awaiting = false, routine = false;
   std::string basis;
   ULONGLONG liveWall = 0;
@@ -280,12 +281,18 @@ private:
     s.flag = VS_THRUSTRESET;
     s.status = 0;
     s.rbody = pad.rbody;
-    s.rpos = mul(R, _V(x[1], x[2], x[3]));
-    s.rvel = mul(R, _V(x[4], x[5], x[6]));
-    s.arot = _V(atan2(Rv.m23, Rv.m33), -asin(clampd(Rv.m13, -1, 1)), atan2(Rv.m12, Rv.m11));
-    s.vrot = _V(x[16], x[17], x[18]);
+    if (inertial) {          // position and speed as given, in the non-turning axes: a parking orbit
+      s.rpos = _V(x[1], x[2], x[3]);
+      s.rvel = _V(x[4], x[5], x[6]);
+      s.vrot = _V(0, 0, 0);
+    } else {
+      s.rpos = mul(R, _V(x[1], x[2], x[3]));
+      s.rvel = mul(R, _V(x[4], x[5], x[6]));
+      s.arot = _V(atan2(Rv.m23, Rv.m33), -asin(clampd(Rv.m13, -1, 1)), atan2(Rv.m12, Rv.m11));
+      s.vrot = _V(x[16], x[17], x[18]);
+    }
     v->DefSetStateEx(&s);
-    v->SetPropellantMass(v->GetPropellantHandleByIndex(0), x[19]);
+    v->SetPropellantMass(v->GetPropellantHandleByIndex(0), inertial ? x[7] : x[19]);
     surfaces(0, 0, 0);
     setMode(0);
     cmd = Command{};
@@ -316,8 +323,9 @@ private:
     remove(path.c_str());
     if (n != seq) return;
     if (kind == 0) pending = "rewind";
-    else if (kind == 1 && k == SAVED) {
-      std::copy(x, x + SAVED, target);
+    else if ((kind == 1 && k == SAVED) || (kind == 2 && k == 8)) {
+      inertial = kind == 2;
+      std::copy(x, x + k, target);
       restoring = true;
     }
   }
