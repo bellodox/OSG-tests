@@ -20,6 +20,9 @@ jobs:
       - name: Simulator and plugin
         shell: pwsh
         run: ./shuttlepb-orbit/setup-sim.ps1
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12" }
+      - run: python -m pip install -q numpy
       - name: Lift off, pitch over, restart
         shell: pwsh
         run: ./shuttlepb-orbit/smoke.ps1 -Sim sim -Out out
