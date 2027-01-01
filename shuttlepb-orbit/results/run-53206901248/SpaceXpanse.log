@@ -1,0 +1,132 @@
+**** SpaceXpanse.log
+000000.000: Build Aug 10 2024 [v.602931718]
+000000.000: Timer precision: 1e-07 sec
+000000.066: Found 0 joystick(s)
+000001.695: Module AtlantisConfig.dll .... [Build 240810, API 240810]
+000001.695: Loading module AtlantisConfig (legacy interface)
+000001.695: Module AtmConfig.dll ......... [Build 240810, API 240810]
+000001.695: Loading module AtmConfig (legacy interface)
+000001.697: Module DGConfigurator.dll .... [Build 240810, API 240810]
+000001.697: Loading module DGConfigurator (legacy interface)
+000001.698: Module OrbitCrew.dll ......... [Build ******, API 270101]
+000001.698: Loading module OrbitCrew
+000001.698: 
+000001.698: **** Creating simulation session
+000001.705: Module Sun.dll ............... [Build 240810, API 240810]
+000001.745: VSOP87(E) Sun: Precision 1.0e-06, Terms 554/6634
+000001.748: Module Mercury.dll ........... [Build 240810, API 240810]
+000001.791: VSOP87(B) Mercury: Precision 1.0e-05, Terms 167/7123
+000001.793: Module Venus.dll ............. [Build 240810, API 240810]
+000001.794: Module VenusAtm2006.dll ...... [Build 240810, API 240810]
+000001.795: Loading module VenusAtm2006 (legacy interface)
+000001.805: VSOP87(B) Venus: Precision 1.0e-05, Terms 79/1710
+000001.826: Module Earth.dll ............. [Build 240810, API 240810]
+000001.832: Module EarthAtmJ71G.dll ...... [Build 240810, API 240810]
+000001.832: Loading module EarthAtmJ71G (legacy interface)
+000001.848: VSOP87(B) Earth: Precision 1.0e-08, Terms 2564/2564
+000002.048: Module Moon.dll .............. [Build 240810, API 240810]
+000002.061: ELP82: Precision 1.0e-05, Terms 116/829
+000002.066: Module Mars.dll .............. [Build 240810, API 240810]
+000002.069: Module MarsAtm2006.dll ....... [Build 240810, API 240810]
+000002.069: Loading module MarsAtm2006 (legacy interface)
+000002.107: VSOP87(B) Mars: Precision 1.0e-05, Terms 405/6400
+000002.129: Module Galsat.dll ............ [Build 240810, API 240810]
+000002.132: Module Jupiter.dll ........... [Build 240810, API 240810]
+000002.157: VSOP87(B) Jupiter: Precision 1.0e-06, Terms 1624/3625
+000002.160: Module Io.dll ................ [Build 240810, API 240810]
+000002.165: Module Europa.dll ............ [Build 240810, API 240810]
+000002.167: Module Ganymede.dll .......... [Build 240810, API 240810]
+000002.169: Module Callisto.dll .......... [Build 240810, API 240810]
+000002.172: Module Satsat.dll ............ [Build 240810, API 240810]
+000002.183: Module Saturn.dll ............ [Build 240810, API 240810]
+000002.222: VSOP87(B) Saturn: Precision 1.0e-06, Terms 2904/6365
+000002.225: Module Mimas.dll ............. [Build 240810, API 240810]
+000002.225: SATSAT Mimas: Terms 113
+000002.228: Module Enceladus.dll ......... [Build 240810, API 240810]
+000002.229: SATSAT Enceladus: Terms 33
+000002.232: Module Tethys.dll ............ [Build 240810, API 240810]
+000002.232: SATSAT Tethys: Terms 101
+000002.235: Module Dione.dll ............. [Build 240810, API 240810]
+000002.236: SATSAT Dione: Terms 59
+000002.237: Module Rhea.dll .............. [Build 240810, API 240810]
+000002.238: SATSAT Rhea: Terms 68
+000002.241: Module Titan.dll ............. [Build 240810, API 240810]
+000002.241: SATSAT Titan: Terms 100
+000002.247: Module Iapetus.dll ........... [Build 240810, API 240810]
+000002.248: SATSAT Iapetus: Terms 605
+000002.250: Module Uranus.dll ............ [Build 240810, API 240810]
+000002.282: VSOP87(B) Uranus: Precision 1.0e-06, Terms 1827/5269
+000002.302: Module Neptune.dll ........... [Build 240810, API 240810]
+000002.315: VSOP87(B) Neptune: Precision 1.0e-06, Terms 391/2024
+000002.320: Finished initialising world
+000002.322: Module ShuttlePB.dll ......... [Build 240810, API 240810]
+000002.324: Finished initialising status
+000002.325: Finished initialising camera
+000002.325: Finished setting up render state
+000002.325: OrbitCrew start
+000024.584: OrbitCrew restore
+000739.995: OrbitCrew restore
+000787.880: OrbitCrew restore
+000830.530: OrbitCrew restore
+000857.896: OrbitCrew restore
+000885.742: OrbitCrew restore
+000925.608: OrbitCrew restore
+000964.840: OrbitCrew restore
+001006.328: OrbitCrew restore
+001044.015: OrbitCrew restore
+001110.512: OrbitCrew restore
+001156.672: OrbitCrew restore
+001212.648: OrbitCrew restore
+001244.877: OrbitCrew restore
+001324.409: OrbitCrew restore
+001376.832: OrbitCrew restore
+001448.090: OrbitCrew restore
+001492.563: OrbitCrew restore
+001521.259: OrbitCrew restore
+001550.009: OrbitCrew restore
+001592.681: OrbitCrew restore
+001632.479: OrbitCrew restore
+001678.574: OrbitCrew restore
+001722.131: OrbitCrew restore
+001759.966: OrbitCrew restore
+001810.522: OrbitCrew restore
+001849.998: OrbitCrew restore
+001893.279: OrbitCrew restore
+001957.643: OrbitCrew restore
+001999.842: OrbitCrew restore
+002044.842: OrbitCrew restore
+002084.604: OrbitCrew restore
+002134.611: OrbitCrew restore
+002178.223: OrbitCrew restore
+002205.181: OrbitCrew restore
+002247.845: OrbitCrew restore
+002274.787: OrbitCrew restore
+002301.955: OrbitCrew restore
+002348.674: OrbitCrew restore
+002376.284: OrbitCrew restore
+002424.570: OrbitCrew restore
+002460.735: OrbitCrew restore
+002499.396: OrbitCrew restore
+002541.449: OrbitCrew restore
+002579.656: OrbitCrew restore
+002614.873: OrbitCrew restore
+002648.149: OrbitCrew restore
+002683.527: OrbitCrew restore
+002722.978: OrbitCrew restore
+002800.068: OrbitCrew restore
+002842.126: OrbitCrew restore
+002876.898: OrbitCrew restore
+002950.468: OrbitCrew restore
+002978.717: OrbitCrew restore
+003006.795: OrbitCrew restore
+003096.366: OrbitCrew restore
+003158.377: OrbitCrew restore
+003207.352: OrbitCrew restore
+003262.517: OrbitCrew restore
+003340.144: OrbitCrew restore
+003389.522: OrbitCrew restore
+003440.486: OrbitCrew restore
+003482.828: OrbitCrew restore
+003527.559: OrbitCrew restore
+003572.292: OrbitCrew restore
+003623.907: OrbitCrew restore
