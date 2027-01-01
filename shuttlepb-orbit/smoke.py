@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 """Scripted check of the plugin, without agents: lift off, pitch over, cut engines, restart."""
-import json, sys, time
+import json, math, sys, time
 from pathlib import Path
 
 io = Path(sys.argv[1])
@@ -47,9 +47,31 @@ print(f"hover take-off: {log[1]['t'] - log[0]['t']:.1f} simulated s in {marks[1]
 fast = [m for m in marks if m[2] == FAST]
 rate = (fast[-1][1] - fast[1][1]) / max(1e-3, fast[-1][0] - fast[1][0]) if len(fast) > 2 else 0.0
 print(f"time acceleration: {rate:.1f} simulated s per real s; Moon {first.get('tgt_dist_km', 0):.0f} km away")
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).parent / "crew"))
+import moon
+
+
+def exact(_, args):       # stands in for OSG Compute: the same series, evaluated here
+    from fractions import Fraction
+    t = Fraction(int(args["domain"][0][0]), int(args["domain"][0][1]))
+    v = sum(Fraction(int(n), int(d)) * t ** k for k, (n, d) in enumerate(args["coefficients"]))
+    return {"receipt": {"body": {"bounds": [[v.numerator, v.denominator]]}}}
+
+
+# The forecast's Moon against the simulator's Moon: carried from the first observation to the last before the restart.
+before = [o for o in log if o["attempt"] == 1]
+span = before[-1]["t"] - before[0]["t"]
+probe = moon.state_of(before[0])
+probe[0:6] = [4.0e7, 0, 0, 0, 3157.0, 0]      # the ship stands on the pad: a far orbit stands in for it
+end, _best = moon.coast(exact, probe, span)
+miss = math.dist(end[6:9], before[-1]["tgt_r"]) / 1000.0
+print(f"Moon forecast over {span:.0f} simulated s: {miss:.2f} km from the simulator's Moon")
 assert all(len(p.split()) in (18, 19, 20) for p in PLAN) and len(LIVE.split()) == 19 and len(FAST.split()) == 20
 checks = {
     "time acceleration of 10 on a live coast": 6 < rate < 12.5,
+    "Moon forecast matches the simulator": miss < max(5.0, 0.002 * span),
     "has the Moon instruments": 350000 < first.get("tgt_dist_km", 0) < 415000,
     "starts landed with full fuel": first["landed"] == 1 and abs(first["fuel_kg"] - 750) < 1,
     "climbs": max(o["alt_m"] for o in log) > first["alt_m"] + 100,

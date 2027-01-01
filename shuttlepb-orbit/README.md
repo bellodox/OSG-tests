@@ -209,3 +209,12 @@ forecast and planning faults. It is not loaded. `data/` started empty again with
 
 With `empty records` in the trigger file a run starts with nothing stored. It keeps what it learns in
 `results/run-<id>/data`, and `data/` stays as it is.
+
+## Moon crossing (being built)
+
+The crew is to work out the crossing itself. Done so far:
+
+- The plugin reports where the ship, the Moon and the Sun are (`r`, `v`, `tgt_r`, `tgt_v`, `sun_r`, `sun_v`) when the goal's body is not the Earth.
+- `crew/moon.py` forecasts a coast under Earth, Moon and Sun gravity, with OSG Compute evaluating each step, and gives the closest pass of the Moon. Against a precise integrator on the development machine, two 4-day passes differed by about 2 km.
+
+Not done: the forecast has not yet been checked against the simulator, the crew has no departure action or Moon score, attempts do not yet start from a saved Earth orbit, and the braking burn into Moon orbit is missing.

@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""The crew's forecast for the crossing: where the ship, the Moon and the Sun go under each other's gravity, and how
+close the ship then passes the Moon. Each step writes the motion as a power series in time, which OSG Compute
+evaluates. Vectors are metres and m/s from the Earth, in the simulator's non-turning ecliptic axes."""
+import math
+
+from foresee import solve
+
+GM_EARTH, GM_MOON, GM_SUN = 398600441800000.0, 4904000000000.0, 1.32712440018e20
+MOON_RADIUS = 1738000.0
+ORDER = 10
+
+
+def _mul(a, b, k):
+    return sum(a[i] * b[k - i] for i in range(k + 1))
+
+
+class _Pull:
+    """Series of d / |d|^3 for a separation d that is itself a series, built one power at a time."""
+    def __init__(self):
+        self.d, self.square, self.u = ([], [], []), [], []
+
+    def next(self, k, d):
+        for axis in range(3):
+            self.d[axis].append(d[axis])
+        self.square.append(sum(_mul(self.d[a], self.d[a], k) for a in range(3)))
+        if k == 0:
+            self.u.append(self.square[0] ** -1.5)
+        else:
+            self.u.append(sum((-1.5 * i - (k - i)) * self.square[i] * self.u[k - i] for i in range(1, k + 1))
+                          / (k * self.square[0]))
+        return [_mul(self.d[a], self.u, k) for a in range(3)]
+
+
+def series(state):
+    """state: 18 numbers, position and velocity of ship, Moon and Sun. Returns the series of the three positions."""
+    x = [[[state[b * 6 + a], state[b * 6 + 3 + a]] for a in range(3)] for b in range(3)]
+    ship, moon, sun = x
+    pulls = [_Pull() for _ in range(6)]
+    for k in range(ORDER):
+        r, m, s = ([body[a][k] for a in range(3)] for body in (ship, moon, sun))
+        earth_ship = pulls[0].next(k, r)
+        moon_ship = pulls[1].next(k, [m[a] - r[a] for a in range(3)])
+        earth_moon = pulls[2].next(k, m)
+        sun_ship = pulls[3].next(k, [s[a] - r[a] for a in range(3)])
+        sun_moon = pulls[4].next(k, [s[a] - m[a] for a in range(3)])
+        earth_sun = pulls[5].next(k, s)
+        for a in range(3):
+            # the Earth is itself pulled by the Moon and the Sun: those pulls are taken off
+            fall = GM_MOON * earth_moon[a] + GM_SUN * earth_sun[a]
+            acc = (-GM_EARTH * earth_ship[a] + GM_MOON * moon_ship[a] + GM_SUN * sun_ship[a] - fall,
+                   -(GM_EARTH + GM_MOON) * earth_moon[a] + GM_SUN * (sun_moon[a] - earth_sun[a]),
+                   -(GM_SUN + GM_EARTH) * earth_sun[a] - GM_MOON * earth_moon[a])
+            for body in range(3):
+                x[body][a].append(acc[body] / ((k + 1) * (k + 2)))
+    return x
+
+
+def _at(c, t):
+    value = 0.0
+    for a in reversed(c):
+        value = value * t + a
+    return value
+
+
+def _rate(c):
+    return [k * c[k] for k in range(1, len(c))]
+
+
+def state_of(obs):
+    return [*obs["r"], *obs["v"], *obs["tgt_r"], *obs["tgt_v"], *obs["sun_r"], *obs["sun_v"]]
+
+
+def coast(call, state, seconds, stop_past_moon=False):
+    """Fly the state forward without engine. Returns the state at the end and the closest pass of the Moon:
+    height over its surface (negative: it hits), when, and the speed past it. call: OSG Compute."""
+    t, best, steps = 0.0, None, 0
+    while True:
+        r, m = state[0:3], state[6:9]
+        near = min(math.sqrt(math.dist(r, (0, 0, 0)) ** 3 / GM_EARTH), math.sqrt(math.dist(r, m) ** 3 / GM_MOON))
+        h = min(0.15 * near, 21600.0, seconds - t)
+        x = series(state)
+        ship, moon = x[0], x[1]
+
+        def apart(u):
+            return math.dist([_at(ship[a], u) for a in range(3)], [_at(moon[a], u) for a in range(3)])
+        u = min((h * i / 8 for i in range(9)), key=apart)
+        low, high = max(0.0, u - h / 8), min(h, u + h / 8)
+        for _ in range(30):                     # narrow down on the closest moment within the step
+            third = (high - low) / 3
+            if apart(low + third) < apart(high - third):
+                high -= third
+            else:
+                low += third
+        u = (low + high) / 2
+        if best is None or apart(u) - MOON_RADIUS < best["height_m"]:
+            speed = math.dist([_at(_rate(ship[a]), u) for a in range(3)], [_at(_rate(moon[a]), u) for a in range(3)])
+            best = {"height_m": apart(u) - MOON_RADIUS, "in_s": t + u, "speed_m_s": speed}
+        state = [v for body in x for v in ([solve(call, body[a], h) for a in range(3)]
+                                           + [solve(call, _rate(body[a]), h) for a in range(3)])]
+        t, steps = t + h, steps + 1
+        gone = best["height_m"] < 0 or (stop_past_moon and math.dist(state[0:3], state[6:9]) - MOON_RADIUS
+                                        > best["height_m"] + 3e7)
+        if t >= seconds - 1e-6 or gone or steps >= 6000:
+            return state, best

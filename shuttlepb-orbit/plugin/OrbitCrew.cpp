@@ -162,6 +162,27 @@ private:
       "\"tgt_ecc\":%.5f,\"tgt_pe_km\":%.2f,\"tgt_ap_km\":%.2f",
       target_.c_str(), d / 1000.0, (d - R) / 1000.0, fin(length(w)), fin(dotp(r, w) / d), fin(el.e),
       fin((p.PeD - R) / 1000.0), el.e < 1.0 ? fin((p.ApD - R) / 1000.0) : 0.0);
+    return std::string(b) + vectors(body);
+  }
+
+  // Where the ship, the goal's body and the Sun are, as the Map and Transfer MFDs draw them: metres and m/s
+  // from the planet of the pad, in the simulator's non-turning ecliptic axes.
+  std::string vectors(OBJHANDLE body) {
+    VECTOR3 r = _V(0, 0, 0), w = r, m = r, mv = r, s = r, sv = r;
+    v->GetRelativePos(pad.rbody, r);
+    v->GetRelativeVel(pad.rbody, w);
+    oapiGetRelativePos(body, pad.rbody, &m);
+    oapiGetRelativeVel(body, pad.rbody, &mv);
+    OBJHANDLE sun = oapiGetGbodyByName(const_cast<char*>("Sun"));
+    if (sun) {
+      oapiGetRelativePos(sun, pad.rbody, &s);
+      oapiGetRelativeVel(sun, pad.rbody, &sv);
+    }
+    char b[700];
+    snprintf(b, sizeof b,
+      ",\"r\":[%.1f,%.1f,%.1f],\"v\":[%.4f,%.4f,%.4f],\"tgt_r\":[%.0f,%.0f,%.0f],\"tgt_v\":[%.5f,%.5f,%.5f],"
+      "\"sun_r\":[%.0f,%.0f,%.0f],\"sun_v\":[%.4f,%.4f,%.4f]",
+      r.x, r.y, r.z, w.x, w.y, w.z, m.x, m.y, m.z, mv.x, mv.y, mv.z, s.x, s.y, s.z, sv.x, sv.y, sv.z);
     return b;
   }
 
