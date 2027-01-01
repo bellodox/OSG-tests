@@ -1,0 +1,9 @@
+0.00.003.832 I srv  llama_server: initializing ...
+0.00.021.584 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.023.009 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+0.00.032.376 I srv    load_model: loading model 'D:\a\OSG-tests\OSG-tests/granite.gguf'
+0.02.258.962 I cmn          init: llama threadpool init, n_threads = 4
+0.03.007.228 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 16384, kv_unified = 'false'
+0.03.020.570 W srv          init: chat template supports preserving reasoning, it is enabled by default (may use more tokens, disable via --no-reasoning-preserve)
+0.03.020.649 I srv  server_run_i: model loaded
+0.03.020.792 I srv  server_on_li: listening on http://127.0.0.1:8080
