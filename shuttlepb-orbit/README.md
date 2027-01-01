@@ -213,11 +213,11 @@ With `empty records` in the trigger file a run starts with nothing stored. It ke
 
 From an Earth orbit to an orbit around the Moon, with the crew choosing every burn value.
 
-- Each flight starts in a 250 km circular orbit in the Moon's orbital plane, with 500 kg fuel. The plugin places the ship there; this is a set starting point, not an orbit the crew flew.
-- Departure: the crew chooses when to burn (how far ahead the Moon is) and how hard. The pass by the Moon is forecast with OSG Compute under Earth, Moon and Sun gravity. A pass of 50 to 1000 km is flown, at up to 1000 times time acceleration.
-- Braking: the crew chooses how long before the closest pass to burn and how hard. The ship points against its motion relative to the Moon (plugin mode 8), because the retrograde button stays tied to the Earth.
+- Each flight starts at the same place in a 250 km circular orbit in the Moon's orbital plane, with 500 kg fuel. The plugin places the ship there; this is a set starting point, not an orbit the crew flew.
+- Before each burn the crew rehearses it: it chooses values, OSG Compute flies them forward from the ship's state at that moment under Earth, Moon and Sun gravity, and the crew changes them until the result meets the goal. Only then is the burn flown. Old values are only a starting point, since the same burn gives another pass once the Moon has moved.
+- Departure: when to burn (how far ahead the Moon is) and how hard. Braking: how long before the closest pass and how hard. The ship points against its motion relative to the Moon (plugin mode 8), because the retrograde button stays tied to the Earth.
 - Success: an orbit with the low side over 50 km and the peak under 1000 km, engines off, still so one revolution later. The run stops after five in a row or when time runs out.
-- Who chooses: Granite (System 2) names the first values and new ones after 40 attempts without a gain. Otherwise a reflex repeats what worked, or Laya picks which value to change and by how much. Laya is not trained, so its picks alone are no better than chance; the score and the records in OSG Multi make the progress.
+- Who chooses: Granite (System 2) names the first values and new ones after 40 rehearsals without a gain. A reflex starts from what worked on the last flight and repeats a change that helped. Laya picks the other changes and their size, always among at least two. Laya is not trained, so its picks alone are no better than chance; the rehearsals in OSG Compute and the records in OSG Multi make the progress.
 - Set by code: the starting orbit, burning with or against the motion, the menu of changes and step units, the limits and the goal.
 
 To run it, put `moon` in `shuttlepb-orbit/trigger`; its records are kept in `shuttlepb-orbit/moon-data`.

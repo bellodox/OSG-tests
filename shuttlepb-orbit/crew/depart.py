@@ -2,21 +2,25 @@
 # SPDX-License-Identifier: Apache-2.0
 """The crew flies from an Earth parking orbit into orbit around the Moon and chooses every burn value itself.
 
-Each flight starts in a 250 km circular orbit. Departure: when to burn (`lead`, degrees the Moon is ahead) and how
-hard (`dv`). The pass by the Moon is forecast with OSG Compute; a pass of 50 to 1000 km is flown. Braking: how long
-before the closest pass to burn (`lead_s`) and how hard (`dv`). The orbit around the Moon is read after the burn and
-again one revolution later. Who chooses: System 2 (Granite) gives the first values and new ones when stuck; System 1
-repeats what worked (reflex) or else Laya picks the next change and its size. Everything is stored in OSG Multi."""
+Each flight starts at the same place in a 250 km circular orbit. Before each of the two burns the crew rehearses it:
+it chooses values, OSG Compute flies them forward from the ship's state at that moment, and the result is scored.
+Values are never copied from an old flight without a rehearsal, because the Moon has moved since. The values that
+reach the goal in rehearsal are flown. Departure: when to burn (`lead`, degrees the Moon is ahead) and how hard
+(`dv`). Braking: how long before the closest pass (`lead_s`) and how hard (`dv`). The orbit is read from the ship's
+instruments after braking and again one revolution later. Who chooses: System 2 (Granite) gives the first values and
+new ones when stuck; System 1 starts from what worked on the last flight and repeats a change that helped (reflex);
+Laya picks the other changes and their size, always among at least two. Everything is stored in OSG Multi."""
 import argparse, json, math, time
 from pathlib import Path
 
 import moon
 
 # Set by code, not chosen: the parking orbit, the two burn directions, the goal, the limits, the menu and its units.
-PARK_M, PARK_FUEL = 250e3, 500.0
+PARK_M, PARK_FUEL, PARK_LEAD = 250e3, 500.0, 180.0
 PASS_KM, AIM_KM = (50.0, 1000.0), 300.0     # a pass worth flying
 ORBIT_KM = (50.0, 1000.0)                   # the goal: low side over 50 km, peak under 1000 km
-EMPTY, VEX, MAIN = 500.0, 5e4, 3e4
+REHEARSED_PASS_KM = 150.0                   # a rehearsed pass this close to AIM_KM is flown
+REHEARSED_ORBIT_KM = (80.0, 950.0)          # a rehearsed orbit within this is flown
 PHASES = {
     "departure": {"keys": ("lead", "dv"), "unit": (16.0, 80.0), "low": (0.0, 2000.0), "high": (360.0, 4500.0),
                   "what": {"lead": "degrees the Moon is ahead of the ship when the burn starts",
@@ -28,7 +32,7 @@ PHASES = {
                 "knobs": ("sooner", "nearer", "harder", "softer")},
 }
 MOVES = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)]
-SIZES = {"large": 4.0, "medium": 1.0, "small": 0.25}
+SIZES = {"huge": 4.0, "large": 1.0, "medium": 0.25, "small": 0.06, "tiny": 0.015}
 STUCK = 40                                  # attempts without a gain before Granite is asked for new values
 
 
@@ -74,69 +78,39 @@ def restore_line(obs, ahead):
 def command(seq, seconds, main=0, mode=3, warp=1):
     # seq, pitch x2, ramp, heading, main, hover, max s, until alt/ap/pe, max pressure, min climb, autopilot, bank,
     # RCS x3, until apoapsis time, live, time acceleration
-    return f"{seq} 0 0 1 90 {main} 0 {max(0.2, seconds):.3f} 0 0 0 0 -100000 {mode} 0 0 0 0 0 0 {warp}"
+    return f"{seq} 0 0 1 90 {main} 0 {max(0.01, seconds):.3f} 0 0 0 0 -100000 {mode} 0 0 0 0 0 0 {warp}"
 
 
-def burn_seconds(dv, fuel):
-    return (EMPTY + fuel) * (1 - math.exp(-dv / VEX)) * VEX / MAIN
-
-
-def pass_score(height_km):
-    return abs(height_km - AIM_KM)
-
-
-def orbit_error(obs):
+def orbit_error(low_km, peak_km, ecc, left_over, limits=ORBIT_KM):
     """0 for the goal's orbit; otherwise how far off, and far larger while the Moon does not hold the ship."""
-    if obs["tgt_ecc"] >= 1:       # the speed left over after leaving the Moon: the same wherever it is measured
-        r = 1738000.0 + 1000.0 * obs["tgt_alt_km"]
-        return 1e6 + math.sqrt(max(0.0, obs["tgt_speed"] ** 2 - 2 * moon.GM_MOON / r))
-    return min(9e5, max(0.0, ORBIT_KM[0] - obs["tgt_pe_km"]) + max(0.0, obs["tgt_ap_km"] - ORBIT_KM[1]))
+    if ecc >= 1:
+        return 1e6 + left_over
+    return min(9e5, max(0.0, limits[0] - low_km) + max(0.0, peak_km - limits[1]))
 
 
-def spot(t, keys):
-    return tuple(round(t[k], 3) for k in keys)
+def left_over_speed(distance_m, speed):
+    """The speed left after leaving the Moon: the same wherever it is measured."""
+    return math.sqrt(max(0.0, speed ** 2 - 2 * moon.GM_MOON / distance_m))
 
 
-def choose(tries, phase, pick):
-    """The next change to the best stored attempt: (values, who chose, change, size). `pick(question, options)`
-    is Laya. Later results for the same values replace earlier ones."""
+def neighbours(best, phase, tried, scale):
+    """The open changes to the best values: {change: {size: values}}, only changes with two sizes or more to pick."""
     p = PHASES[phase]
-    keys = p["keys"]
-    latest = {spot(t, keys): t for t in tries}
-    base = p["unit"]
-    # around the best stored attempt, in steps that halve when every neighbour is tried; then around the next best
-    for best in sorted(latest.values(), key=lambda t: t["score"])[:20]:
-        for halvings in range(7):
-            open_ = {}
-            for name, move in zip(names(p), MOVES):
-                for size, factor in SIZES.items():
-                    step = [base[i] * factor / 2 ** halvings for i in (0, 1)]
-                    v = [min(p["high"][i], max(p["low"][i], best[keys[i]] + move[i] * step[i])) for i in (0, 1)]
-                    if phase == "departure":
-                        v[0] = (best[keys[0]] + move[0] * step[0]) % 360
-                    if tuple(round(x, 3) for x in v) not in latest:
-                        open_[name, size] = v
-            if open_:
-                break
-        if open_:
-            break
-    else:
-        t = tries[-1]
-        return [t[k] for k in keys], "only one left", "", ""
-    last = tries[-1]
-    if last.get("gained") and spot(last, keys) == spot(best, keys) and (last["change"], last["size"]) in open_:
-        return open_[last["change"], last["size"]], "reflex", last["change"], last["size"]
-    about = (f"{phase.capitalize()} for the Moon. Best so far: {best['result']}. Last attempt: {last['result']}.")
+    out = {}
+    for name, move in zip(names(p), MOVES):
+        sizes = {}
+        for size, factor in SIZES.items():
+            v = [best[i] + move[i] * p["unit"][i] * factor * scale for i in (0, 1)]
+            v = [v[0] % 360 if phase == "departure" else v[0], v[1]]
+            if all(p["low"][i] <= v[i] <= p["high"][i] for i in (0, 1)) and spot(v) not in tried:
+                sizes[size] = v
+        if len(sizes) > 1:
+            out[name] = sizes
+    return out
 
-    def told(options, index):
-        return {o: f"tried {sum(t.get(index) == o for t in tries)} better "
-                   f"{sum(t.get(index) == o and t.get('gained', 0) for t in tries)}" for o in options}
-    directions = list(dict.fromkeys(name for name, _ in open_))
-    name, who = (directions[0], "only one left") if len(directions) == 1 else (
-        pick(about + " Which change to the best attempt next?", told(directions, "change")), "laya")
-    sizes = [s for n, s in open_ if n == name]
-    size = sizes[0] if len(sizes) == 1 else pick(about + f" How big a step {name}?", told(sizes, "size"))
-    return open_[name, size], who, name, size
+
+def spot(v):
+    return tuple(round(x, 4) for x in v)
 
 
 def names(p):
@@ -164,12 +138,21 @@ def main():
     if not crew.laya:
         raise SystemExit("System 1 (Laya) did not load")
     obs_path = crew.io / "obs.json"
-    kinds = {"departure": "departure2", "braking": "braking2"}
-    tries = {p: [json.loads(n["text"]) for n in crew.notes(k, 10 ** 6)] for p, k in kinds.items()}
+    worked = {}                 # the values last flown with success, per burn: where the next rehearsals start
+    for p in PHASES:
+        good = [json.loads(n["text"]) for n in crew.notes(p + "_flown", 10 ** 6)]
+        good = [g for g in good if g["ok"]]
+        if good:
+            worked[p] = [good[-1][k] for k in PHASES[p]["keys"]]
+    helped = {p: {} for p in PHASES}        # change or size -> [rehearsed, better]
+    for n in crew.notes("rehearsals", 10 ** 6):
+        for p, counts in json.loads(n["text"])["helped"].items():
+            for name, (n_tried, n_better) in counts.items():
+                c = helped[p].setdefault(name, [0, 0])
+                c[0], c[1] = c[0] + n_tried, c[1] + n_better
     stats = {"goal": "moon-orbit", "flights": 0, "departures": 0, "brakings": 0, "orbits": 0, "in_a_row": 0,
-             "best_in_a_row": 0, "granite": 0, "laya": 0, "reflex": 0, "only one left": 0,
-             "stored_before": {p: len(t) for p, t in tries.items()}}
-    since_gain = {p: 0 for p in PHASES}
+             "best_in_a_row": 0, "rehearsals": 0, "granite": 0, "laya": 0, "reflex": 0,
+             "stored_before": {"worked": dict(worked)}}
 
     def say(record):
         print(json.dumps(record), flush=True)
@@ -216,43 +199,109 @@ def main():
             v.append(float(pick(f"{task}\nWhich value for {k}?", options)))
         return v, "laya"
 
-    def plan(phase, obs, fresh_flight):
-        stored = tries[phase]
-        keys = PHASES[phase]["keys"]
-        if not stored:
-            v, who = granite(phase, "Nothing has been tried yet.", obs)
-            change = size = ""
-        else:
-            best = min({spot(t, keys): t for t in stored}.values(), key=lambda t: t["score"])
-            if fresh_flight and best["ok"]:                      # reflex: do again what worked
-                v, who, change, size = [best[k] for k in keys], "reflex", "", ""
-            elif since_gain[phase] >= STUCK:
-                since_gain[phase] = 0
-                v, who = granite(phase, f"{STUCK} attempts brought no gain. Best so far: {best['result']}, with "
-                                 + ", ".join(f"{k} {best[k]:.0f}" for k in keys) + ".", obs)
-                change = size = ""
-            else:
-                v, who, change, size = choose(stored, phase, pick)
-        stats[who] += 1
-        return {keys[0]: v[0], keys[1]: v[1], "by": who, "change": change, "size": size}
+    def rehearse_departure(obs):
+        """Values -> what the forecast gives for them, from the ship's present state."""
+        state, now, call = moon.state_of(obs), lead(obs), crew.compute.call
 
-    def learn(phase, made, score, ok, result, more):
-        stored = tries[phase]
-        before = min((t["score"] for t in stored), default=math.inf)
-        done = {**made, "score": round(score, 1), "ok": ok, "result": result, "gained": int(score < before),
-                "run": a.run, **more}
-        since_gain[phase] = 0 if done["gained"] else since_gain[phase] + 1
-        stored.append(done)
-        crew.note("pilot", kinds[phase], json.dumps(done))
+        def run(v):
+            wait = (now - v[0]) % 360 / 360 * obs["period_s"]
+            if wait < 60:                                       # too late for this time round
+                wait += obs["period_s"]
+            before = moon.coast(call, state, wait)[0]
+            after = moon.burn(call, before, v[1], obs["fuel_kg"])
+            best = moon.coast(call, after, 6 * 86400.0, stop_past_moon=True)[1]
+            miss = best["height_m"] / 1000
+            score = abs(miss - AIM_KM)
+            return score, score <= REHEARSED_PASS_KM, f"passes {miss:.0f} km from the Moon's surface", obs["t"] + wait
+        return run
+
+    def rehearse_braking(obs):
+        state, call = moon.state_of(obs), crew.compute.call
+        closest = moon.coast(call, state, 3 * 86400.0, stop_past_moon=True)[1]["in_s"]
+
+        def run(v):
+            wait = closest - v[0]
+            if wait < 200:
+                return 2e6 + v[0], False, "too early to get ready", obs["t"]
+            before = moon.coast(call, state, wait)[0]
+            after = moon.burn(call, before, v[1], obs["fuel_kg"], against_moon=True)
+            low, peak, ecc = moon.orbit(after)
+            speed = math.dist(after[3:6], after[9:12])
+            score = orbit_error(low / 1000, (peak or 0) / 1000, ecc,
+                                left_over_speed(math.dist(after[0:3], after[6:9]), speed), REHEARSED_ORBIT_KM)
+            text = f"orbit {low / 1000:.0f} by {peak / 1000:.0f} km" if ecc < 1 else (
+                f"flies past, {score - 1e6:.0f} m/s too fast to stay")
+            return score, score == 0, text, obs["t"] + wait
+        return run
+
+    def plan(phase, obs):
+        """The crew rehearses until a burn reaches the goal. Returns it with the time to start it, or None."""
+        keys = PHASES[phase]["keys"]
+        run = rehearse_departure(obs) if phase == "departure" else rehearse_braking(obs)
+        tried, best, repeat, scale, dry, counts = set(), None, None, 1.0, 0, {}
+        began, last, chosen = time.time(), "", {"granite": 0, "laya": 0, "reflex": 0}
+        while time.time() < deadline:
+            change = size = ""
+            if best is None and phase in worked:
+                v, who = worked[phase], "reflex"                # start from what worked last
+            elif best is None or dry >= STUCK:
+                why = "Nothing has been tried yet." if best is None else (
+                    f"{STUCK} rehearsals brought no gain. Best: {best[3]}, with "
+                    + ", ".join(f"{k} {x:.1f}" for k, x in zip(keys, best[1])) + ".")
+                (v, who), dry = granite(phase, why, obs), 0
+            else:
+                open_ = neighbours(best[1], phase, tried, scale)
+                while len(open_) < 2:                           # too few left to choose from: finer steps
+                    scale /= 3
+                    open_ = neighbours(best[1], phase, tried, scale)
+                if repeat and repeat[1] in open_.get(repeat[0], {}):
+                    (change, size), who = repeat, "reflex"
+                else:
+                    def told(options):
+                        return {o: "tried {} better {}".format(*helped[phase].get(o, (0, 0))) for o in options}
+                    about = f"{phase.capitalize()} for the Moon. Best: {best[3]}. Last: {last}."
+                    change = pick(about + " Which change to the best next?", told(open_))
+                    size, who = pick(about + f" How big a step {change}?", told(open_[change])), "laya"
+                v = open_[change][size]
+            tried.add(spot(v))
+            score, reached, last, start = run(v)
+            better = best is None or score < best[0]
+            for name in (change, size):
+                if name:
+                    for table in (helped[phase], counts):
+                        c = table.setdefault(name, [0, 0])
+                        c[0], c[1] = c[0] + 1, c[1] + better
+            repeat = (change, size) if better and change else None
+            dry = 0 if better else dry + 1
+            if better:
+                best = (score, v, start, last)
+            stats[who] += 1
+            stats["rehearsals"] += 1
+            chosen[who] += 1
+            say({"rehearsal": phase, **{k: round(x, 3) for k, x in zip(keys, v)}, "by": who, "change": change,
+                 "size": size, "result": last, "better": int(better)})
+            if reached:
+                break
+        else:
+            return None
+        made = {keys[0]: v[0], keys[1]: v[1], "by": who, "start_t": start, "rehearsed": last}
+        crew.note("pilot", "rehearsals", json.dumps({"burn": phase, **made, "chosen": chosen, "run": a.run,
+                                                     "seconds": round(time.time() - began, 1), "helped": {phase: counts}}))
+        return made
+
+    def learn(phase, made, ok, result, more):
+        done = {**made, "ok": ok, "result": result, "run": a.run, **more}
+        if ok:
+            worked[phase] = [made[k] for k in PHASES[phase]["keys"]]
+        crew.note("pilot", phase + "_flown", json.dumps(done), "success" if ok else "failure")
         stats[phase + "s"] += 1
         say({phase: done})
 
     seen, phase, deadline, heard = 0, "start", time.time() + a.minutes * 60, time.time()
     flight = depart = brake = passed = None
-    new_flight = True
 
     def over(ok, why, obs):
-        nonlocal phase, new_flight
+        nonlocal phase
         stats["flights"] += 1
         stats["orbits"] += int(ok)
         stats["in_a_row"] = stats["in_a_row"] + 1 if ok else 0
@@ -264,7 +313,11 @@ def main():
         if ok:
             with open(crew.out / "keep_attempts.txt", "a") as f:      # keep this flight's replay
                 f.write(f"{flight}\n")
-        phase, new_flight = "start", True
+        phase = "start"
+
+    def wrong(obs):
+        return orbit_error(obs["tgt_pe_km"], obs["tgt_ap_km"], obs["tgt_ecc"],
+                           left_over_speed(1000 * obs["tgt_dist_km"], obs["tgt_speed"]))
 
     while time.time() < deadline and stats["in_a_row"] < wanted:
         try:
@@ -283,17 +336,16 @@ def main():
             _, best = moon.coast(crew.compute.call, moon.state_of(obs), 6 * 86400.0, stop_past_moon=True)
             miss = best["height_m"] / 1000.0
             ok = PASS_KM[0] <= miss <= PASS_KM[1]
-            learn("departure", depart, pass_score(miss), ok, f"passes {miss:.0f} km from the Moon's surface",
+            learn("departure", depart, ok, f"passes {miss:.0f} km from the Moon's surface",
                   {"miss_km": round(miss, 1), "pass_in_h": round(best["in_s"] / 3600, 2),
                    "speed_past_m_s": round(best["speed_m_s"])})
             passed, brake = miss, None
             phase = "coast" if ok else "start"
-            new_flight = False
         if phase == "braking" and obs.get("event") == "heartbeat":
-            error = orbit_error(obs)
+            error = wrong(obs)
             shape = (f"orbit {obs['tgt_pe_km']:.0f} by {obs['tgt_ap_km']:.0f} km" if obs["tgt_ecc"] < 1
                      else f"flew past at {obs['tgt_speed']:.0f} m/s")
-            learn("braking", brake, error, error == 0, shape, {"pass_km": round(passed, 1),
+            learn("braking", brake, error == 0, shape, {"pass_km": round(passed, 1),
                   "pe_km": obs["tgt_pe_km"], "ap_km": obs["tgt_ap_km"], "ecc": obs["tgt_ecc"]})
             if error:
                 over(False, shape, obs)
@@ -304,7 +356,7 @@ def main():
             if obs["t"] < until - 1:
                 send(command(seen, min(600.0, until - obs["t"]), mode=0, warp=100))
                 continue
-            over(orbit_error(obs) == 0, "orbit one revolution after braking", obs)
+            over(wrong(obs) == 0, "orbit one revolution after braking", obs)
         if phase == "coast":
             if obs["tgt_alt_km"] <= 0:
                 over(False, "hit the Moon", obs)
@@ -317,39 +369,44 @@ def main():
                     continue
             else:
                 if brake is None:
-                    brake = plan("braking", obs, True)
-                left = obs["tgt_pet_s"] - brake["lead_s"] - 90
-                if left > 1 and obs["tgt_climb"] < 0:
+                    brake = plan("braking", obs)
+                    heard = time.time()
+                    if brake is None:
+                        break                                   # time is up
+                left = brake["start_t"] - obs["t"] - 120
+                if left > 1:
                     span = max(1.0, min(600.0, 0.8 * left))
-                    send(command(seen, span, mode=0, warp=1000 if span > 300 else 100 if span > 30 else 10 if span > 5 else 1))
+                    send(command(seen, span, mode=0, warp=100 if span > 30 else 10 if span > 5 else 1))
                     continue
                 phase = "align"
-        if phase == "align":
-            left = obs["tgt_pet_s"] - brake["lead_s"]
-            if left > 0.5 and obs["tgt_climb"] < 0:
-                send(command(seen, min(left, 30.0), mode=8))
+        if phase == "align":                                    # nose against the motion relative to the Moon
+            left = brake["start_t"] - obs["t"]
+            if left > 0.02:
+                send(command(seen, max(0.02, min(left, 30.0)), mode=8))
                 continue
             phase = "braking"
-            send(command(seen, burn_seconds(brake["dv"], obs["fuel_kg"]), main=1, mode=8))
+            send(command(seen, moon.burn_seconds(brake["dv"], obs["fuel_kg"]), main=1, mode=8))
             continue
         if phase == "start":
-            depart = plan("departure", obs, new_flight)
-            send(restore_line(obs, depart["lead"] + 40), "restore.txt")
+            send(restore_line(obs, PARK_LEAD), "restore.txt")
             phase, asked = "restoring", obs["attempt"]
             send(command(seen, 0.2))
         elif phase == "restoring":
             if obs["attempt"] != asked:
                 phase, flight = "waiting", obs["attempt"]
+                depart = plan("departure", obs)
+                heard = time.time()
+                if depart is None:
+                    break                                       # time is up
             else:
                 send(command(seen, 0.2))
         if phase == "waiting":
-            left = (lead(obs) - depart["lead"] + 180) % 360 - 180      # degrees still to close
-            rate = 360.0 / max(obs["period_s"], 60.0)
+            left = depart["start_t"] - obs["t"]
             if left > 0.02:
-                send(command(seen, min(left / rate, 60.0), warp=10 if left > 3 else 1))
+                send(command(seen, min(left if left < 20 else left - 15, 600.0), warp=10 if left >= 20 else 1))
             else:
                 phase, left_at = "burning", obs["t"]
-                send(command(seen, burn_seconds(depart["dv"], obs["fuel_kg"]), main=1))
+                send(command(seen, moon.burn_seconds(depart["dv"], obs["fuel_kg"]), main=1))
     stats["mastered"] = stats["in_a_row"] >= wanted
     stats["osg_notes_total"] = crew.osg.ask({"op": "notes", "limit": 1})["total"]
     (crew.out / "summary.json").write_text(json.dumps(stats, indent=1))

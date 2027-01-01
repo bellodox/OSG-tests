@@ -106,7 +106,7 @@ for _ in range(20):
 parked = o
 print(json.dumps(parked))
 o = fly(600, warp=10)
-o = fly(depart.burn_seconds(3100, o["fuel_kg"]), main=1)
+o = fly(moon.burn_seconds(3100, o["fuel_kg"]), main=1)
 burnt = o
 print(json.dumps(burnt))
 o = fly(1.5, mode=0)                                  # leave the ship turning, then accelerate time at once

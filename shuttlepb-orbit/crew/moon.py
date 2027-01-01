@@ -104,3 +104,49 @@ def coast(call, state, seconds, stop_past_moon=False):
                                         > best["height_m"] + 3e7)
         if t >= seconds - 1e-6 or gone or steps >= 6000:
             return state, best
+
+
+EMPTY_KG, EXHAUST_M_S, MAIN_N = 500.0, 5e4, 3e4
+# Under the prograde autopilot the nose sits this far (radians) outside the motion round the Earth: measured on the
+# recorded departure burns of run 53164559537. Without it the speed after the burn is 14 m/s off.
+NOSE_OUT = 0.0039
+
+
+def burn_seconds(dv, fuel):
+    return (EMPTY_KG + fuel) * (1 - math.exp(-dv / EXHAUST_M_S)) * EXHAUST_M_S / MAIN_N
+
+
+def burn(call, state, dv, fuel, against_moon=False, parts=12):
+    """Burn the main engine for dv: along the motion round the Earth, or against the motion relative to the Moon.
+    The burn is cut into parts, each a push in the middle of a short coast. Returns the state after it."""
+    seconds = burn_seconds(dv, fuel)
+    mass, step = EMPTY_KG + fuel, seconds / parts
+    for _ in range(parts):
+        state = list(coast(call, state, step / 2)[0])
+        left = mass - MAIN_N / EXHAUST_M_S * step
+        push = EXHAUST_M_S * math.log(mass / left)
+        way = [state[9 + a] - state[3 + a] for a in range(3)] if against_moon else state[3:6]
+        size = math.dist(way, (0, 0, 0))
+        way = [x / size for x in way]
+        if not against_moon:
+            r = state[0:3]
+            along = sum(r[a] * way[a] for a in range(3))
+            out = [r[a] - along * way[a] for a in range(3)]
+            size = math.dist(out, (0, 0, 0))
+            way = [math.cos(NOSE_OUT) * way[a] + math.sin(NOSE_OUT) * out[a] / size for a in range(3)]
+        for a in range(3):
+            state[3 + a] += push * way[a]
+        state, mass = list(coast(call, state, step / 2)[0]), left
+    return state
+
+
+def orbit(state):
+    """The orbit round the Moon: low side and peak over the surface in metres (peak None: it does not stay)."""
+    d = [state[a] - state[6 + a] for a in range(3)]
+    w = [state[3 + a] - state[9 + a] for a in range(3)]
+    r, v2, rv = math.dist(d, (0, 0, 0)), sum(x * x for x in w), sum(x * y for x, y in zip(d, w))
+    e = [((v2 - GM_MOON / r) * d[a] - rv * w[a]) / GM_MOON for a in range(3)]
+    ecc = math.dist(e, (0, 0, 0))
+    h2 = r * r * v2 - rv * rv
+    low = h2 / GM_MOON / (1 + ecc) - MOON_RADIUS
+    return low, (h2 / GM_MOON / (1 - ecc) - MOON_RADIUS if ecc < 1 else None), ecc
