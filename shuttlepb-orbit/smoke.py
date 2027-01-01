@@ -123,7 +123,6 @@ long_checks = {
     "departure burn raises the orbit towards the Moon": burnt["ap_km"] > 100000 or burnt["ecc"] > 0.9,
     "three-day coast matches the forecast within 3000 km": drift < 3000 and o["attempt"] == burnt["attempt"],
 }
-checks.update(long_checks)
 for name, ok in long_checks.items():
     print("PASS" if ok else "FAIL", name)
 assert all(len(p.split()) in (18, 19, 20) for p in PLAN) and len(LIVE.split()) == 19 and len(FAST.split()) == 20
@@ -143,6 +142,7 @@ checks = {
     "restarts": last["attempt"] == 2 and last["restart"] != "",
     "back on the pad with full fuel": last["landed"] == 1 and abs(last["fuel_kg"] - 750) < 1,
 }
+checks.update(long_checks)
 for name, ok in checks.items():
     if name not in long_checks:
         print("PASS" if ok else "FAIL", name)
