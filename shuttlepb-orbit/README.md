@@ -13,9 +13,8 @@ flight record existed.
 `run.ps1` starts this mode. The ship is reset again and again until the crew masters the flight or time runs out.
 
 **The goal is a setting** (`crew/goals.json`, `run.ps1 -Goal`): target body, orbit limits, reset height, time
-acceleration and how many live successes in a row count as mastered. `earth-orbit` is flown. `moon-orbit` is defined
-but refused: the crossing from Earth orbit is not worked out yet. The plugin already has the Moon instruments, the
-higher reset height and time acceleration for long coasts (engines off, above 100 km).
+acceleration and how many live successes in a row count as mastered. `earth-orbit` is flown. `moon-orbit` is flown by
+`crew/depart.py` (see "Moon crossing" below). The stages below are the Earth-orbit training.
 
 **Three stages**
 
@@ -210,15 +209,15 @@ forecast and planning faults. It is not loaded. `data/` started empty again with
 With `empty records` in the trigger file a run starts with nothing stored. It keeps what it learns in
 `results/run-<id>/data`, and `data/` stays as it is.
 
-## Moon departure (being built)
+## Moon crossing (`crew/depart.py`)
 
-The crew works out the departure by trying (`crew/depart.py`):
+From an Earth orbit to an orbit around the Moon, with the crew choosing every burn value.
 
-- Each attempt starts in a 250 km circular orbit in the Moon's orbital plane, with 500 kg fuel. The plugin places the ship there; this is a set starting point, not an orbit the crew flew.
-- The crew chooses when to burn (how far ahead the Moon is) and how hard (m/s). The score is how close the ship then passes the Moon, forecast with OSG Compute under Earth, Moon and Sun gravity.
-- Every attempt is stored in OSG Multi. The next one changes the best stored attempt: a reflex repeats a change that just worked, otherwise Laya picks.
-- A pass between 50 and 1000 km is then flown to the Moon at up to 1000 times time acceleration.
+- Each flight starts in a 250 km circular orbit in the Moon's orbital plane, with 500 kg fuel. The plugin places the ship there; this is a set starting point, not an orbit the crew flew.
+- Departure: the crew chooses when to burn (how far ahead the Moon is) and how hard. The pass by the Moon is forecast with OSG Compute under Earth, Moon and Sun gravity. A pass of 50 to 1000 km is flown, at up to 1000 times time acceleration.
+- Braking: the crew chooses how long before the closest pass to burn and how hard. The ship points against its motion relative to the Moon (plugin mode 8), because the retrograde button stays tied to the Earth.
+- Success: an orbit with the low side over 50 km and the peak under 1000 km, engines off, still so one revolution later. The run stops after five in a row or when time runs out.
+- Who chooses: Granite (System 2) names the first values and new ones after 40 attempts without a gain. Otherwise a reflex repeats what worked, or Laya picks which value to change and by how much. Laya is not trained, so its picks alone are no better than chance; the score and the records in OSG Multi make the progress.
+- Set by code: the starting orbit, burning with or against the motion, the menu of changes and step units, the limits and the goal.
 
-Set by code, not learned: the starting orbit, the first guess, the list of changes and their step sizes. Granite takes no part.
-
-To run it, put `moon` in `shuttlepb-orbit/trigger`; its records are kept in `shuttlepb-orbit/moon-data`. Not done: braking into Moon orbit.
+To run it, put `moon` in `shuttlepb-orbit/trigger`; its records are kept in `shuttlepb-orbit/moon-data`.

@@ -160,9 +160,9 @@ private:
     char b[400];
     snprintf(b, sizeof b,
       ",\"tgt\":\"%s\",\"tgt_dist_km\":%.2f,\"tgt_alt_km\":%.2f,\"tgt_speed\":%.2f,\"tgt_climb\":%.2f,"
-      "\"tgt_ecc\":%.5f,\"tgt_pe_km\":%.2f,\"tgt_ap_km\":%.2f",
+      "\"tgt_ecc\":%.5f,\"tgt_pe_km\":%.2f,\"tgt_ap_km\":%.2f,\"tgt_pet_s\":%.1f",
       target_.c_str(), d / 1000.0, (d - R) / 1000.0, fin(length(w)), fin(dotp(r, w) / d), fin(el.e),
-      fin((p.PeD - R) / 1000.0), el.e < 1.0 ? fin((p.ApD - R) / 1000.0) : 0.0);
+      fin((p.PeD - R) / 1000.0), el.e < 1.0 ? fin((p.ApD - R) / 1000.0) : 0.0, fin(p.PeT));
     return std::string(b) + vectors(body);
   }
 
@@ -395,7 +395,7 @@ private:
     c.main = clampd(c.main, 0, 1);
     c.hover = clampd(c.hover, 0, 1);
     c.maxS = clampd(c.maxS, 0.2, 3600);
-    c.mode = std::floor(clampd(c.mode, 0, 7));
+    c.mode = std::floor(clampd(c.mode, 0, 8));
     c.bank = clampd(c.bank, -180, 180);
     c.rcsF = clampd(c.rcsF, -1, 1);
     c.rcsU = clampd(c.rcsU, -1, 1);
@@ -450,7 +450,7 @@ private:
   void setMode(int mode) {
     for (int m = NAVMODE_KILLROT; m <= NAVMODE_HOLDALT; ++m)
       if (m != mode) v->DeactivateNavmode(m);
-    if (mode) v->ActivateNavmode(mode);
+    if (mode && mode <= NAVMODE_HOLDALT) v->ActivateNavmode(mode);
   }
 
   void surfaces(double pitch, double yaw, double roll) {
@@ -472,7 +472,7 @@ private:
     // Under strong time acceleration one step lasts seconds: steering by the stick would overshoot further each step.
     if (cmd.mode == 0 && oapiGetTimeAcceleration() > 10.0) { surfaces(0, 0, 0); return; }
 
-    if (cmd.mode > 0) {      // the autopilot flies the attitude, as when a player presses its button
+    if (cmd.mode > 0 && cmd.mode <= NAVMODE_HOLDALT) {      // the autopilot flies the attitude, as when a player presses its button
       surfaces(0, 0, 0);
       return;
     }
@@ -480,7 +480,7 @@ private:
     const THGROUP_TYPE rot[] = {THGROUP_ATT_PITCHUP, THGROUP_ATT_PITCHDOWN, THGROUP_ATT_YAWLEFT,
                                 THGROUP_ATT_YAWRIGHT, THGROUP_ATT_BANKLEFT, THGROUP_ATT_BANKRIGHT};
     // On the ground the stick is used only for a take-off roll (main engine on or nose commanded up).
-    if (v->GroundContact() && cmd.main <= 0 && cmd.pitch1 <= 1) { surfaces(0, 0, 0); return; }
+    if (cmd.mode == 0 && v->GroundContact() && cmd.main <= 0 && cmd.pitch1 <= 1) { surfaces(0, 0, 0); return; }
 
     const double k = clampd((simt - policyStart) / cmd.ramp, 0, 1);
     const double th = (cmd.pitch0 + (cmd.pitch1 - cmd.pitch0) * k) * D2R, ps = cmd.heading * D2R;
@@ -489,6 +489,20 @@ private:
     v->HorizonInvRot(_V(cos(th) * sin(ps), sin(th), cos(th) * cos(ps)), f);
     v->HorizonInvRot(_V(-sin(th) * sin(ps) * cb + cos(ps) * sb, cos(th) * cb,
                         -sin(th) * cos(ps) * cb - sin(ps) * sb), u);
+    // Mode 8: nose against the motion relative to the goal's body, as a player steers by hand from its Orbit MFD.
+    // The retrograde button cannot do this: it stays with the body the flight started from.
+    if (cmd.mode == 8 && !target_.empty()) {
+      OBJHANDLE body = oapiGetGbodyByName(const_cast<char*>(target_.c_str()));
+      if (body) {
+        VECTOR3 rel;
+        MATRIX3 Rm;
+        v->GetRelativeVel(body, rel);
+        v->GetRotationMatrix(Rm);
+        const VECTOR3 against = tmul(Rm, rel) * (-1.0 / length(rel));
+        f = against.z < 0 ? _V(0, against.y >= 0 ? 1.0 : -1.0, 0) : against;   // behind: pitch round first
+        u = _V(0, 1, 0);
+      }
+    }
     v->GetAngularVel(w);
     const double want[3] = {clampd(atan2(f.y, f.z), -0.3, 0.3),
                             clampd(-atan2(f.x, f.z), -0.3, 0.3),

@@ -117,7 +117,12 @@ end, best = moon.coast(exact, moon.state_of(burnt), o["t"] - burnt["t"])
 drift = math.dist(end[0:3], o["r"]) / 1000.0
 print(f"long coast: {(o['t'] - burnt['t']) / 3600:.1f} h; ship {drift:.0f} km from the forecast, "
       f"Moon {math.dist(end[6:9], o['tgt_r']) / 1000.0:.1f} km")
+o = fly(90, mode=8)                                   # turn against the motion relative to the Moon
+before = o["tgt_speed"]
+o = fly(10, main=1, mode=8)
+print(f"mode 8 burn: speed relative to the Moon {before:.0f} -> {o['tgt_speed']:.0f} m/s, time to closest {o.get('tgt_pet_s')} s")
 long_checks = {
+    "burning against the Moon-relative motion slows the ship": before - o["tgt_speed"] > 200 and "tgt_pet_s" in o,
     "parking orbit restored": abs(parked["pe_km"] - 250) < 30 and abs(parked["ap_km"] - 250) < 30
         and abs(parked["fuel_kg"] - 500) < 1,
     "departure burn raises the orbit towards the Moon": burnt["ap_km"] > 100000 or burnt["ecc"] > 0.9,
