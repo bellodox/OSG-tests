@@ -1,0 +1,480 @@
+**** SpaceXpanse.log
+000000.000: Build Aug 10 2024 [v.602931718]
+000000.001: Timer precision: 1e-07 sec
+000000.020: Found 0 joystick(s)
+000001.683: Module AtlantisConfig.dll .... [Build 240810, API 240810]
+000001.683: Loading module AtlantisConfig (legacy interface)
+000001.684: Module AtmConfig.dll ......... [Build 240810, API 240810]
+000001.684: Loading module AtmConfig (legacy interface)
+000001.685: Module DGConfigurator.dll .... [Build 240810, API 240810]
+000001.685: Loading module DGConfigurator (legacy interface)
+000001.686: Module OrbitCrew.dll ......... [Build ******, API 270101]
+000001.686: Loading module OrbitCrew
+000001.687: 
+000001.687: **** Creating simulation session
+000001.699: Module Sun.dll ............... [Build 240810, API 240810]
+000001.770: VSOP87(E) Sun: Precision 1.0e-06, Terms 554/6634
+000001.772: Module Mercury.dll ........... [Build 240810, API 240810]
+000001.843: VSOP87(B) Mercury: Precision 1.0e-05, Terms 167/7123
+000001.847: Module Venus.dll ............. [Build 240810, API 240810]
+000001.848: Module VenusAtm2006.dll ...... [Build 240810, API 240810]
+000001.849: Loading module VenusAtm2006 (legacy interface)
+000001.869: VSOP87(B) Venus: Precision 1.0e-05, Terms 79/1710
+000001.896: Module Earth.dll ............. [Build 240810, API 240810]
+000001.907: Module EarthAtmJ71G.dll ...... [Build 240810, API 240810]
+000001.907: Loading module EarthAtmJ71G (legacy interface)
+000001.931: VSOP87(B) Earth: Precision 1.0e-08, Terms 2564/2564
+000002.236: Module Moon.dll .............. [Build 240810, API 240810]
+000002.261: ELP82: Precision 1.0e-05, Terms 116/829
+000002.269: Module Mars.dll .............. [Build 240810, API 240810]
+000002.271: Module MarsAtm2006.dll ....... [Build 240810, API 240810]
+000002.271: Loading module MarsAtm2006 (legacy interface)
+000002.341: VSOP87(B) Mars: Precision 1.0e-05, Terms 405/6400
+000002.369: Module Galsat.dll ............ [Build 240810, API 240810]
+000002.374: Module Jupiter.dll ........... [Build 240810, API 240810]
+000002.408: VSOP87(B) Jupiter: Precision 1.0e-06, Terms 1624/3625
+000002.412: Module Io.dll ................ [Build 240810, API 240810]
+000002.418: Module Europa.dll ............ [Build 240810, API 240810]
+000002.421: Module Ganymede.dll .......... [Build 240810, API 240810]
+000002.425: Module Callisto.dll .......... [Build 240810, API 240810]
+000002.431: Module Satsat.dll ............ [Build 240810, API 240810]
+000002.445: Module Saturn.dll ............ [Build 240810, API 240810]
+000002.508: VSOP87(B) Saturn: Precision 1.0e-06, Terms 2904/6365
+000002.512: Module Mimas.dll ............. [Build 240810, API 240810]
+000002.512: SATSAT Mimas: Terms 113
+000002.516: Module Enceladus.dll ......... [Build 240810, API 240810]
+000002.516: SATSAT Enceladus: Terms 33
+000002.520: Module Tethys.dll ............ [Build 240810, API 240810]
+000002.521: SATSAT Tethys: Terms 101
+000002.524: Module Dione.dll ............. [Build 240810, API 240810]
+000002.525: SATSAT Dione: Terms 59
+000002.530: Module Rhea.dll .............. [Build 240810, API 240810]
+000002.530: SATSAT Rhea: Terms 68
+000002.534: Module Titan.dll ............. [Build 240810, API 240810]
+000002.534: SATSAT Titan: Terms 100
+000002.541: Module Iapetus.dll ........... [Build 240810, API 240810]
+000002.542: SATSAT Iapetus: Terms 605
+000002.546: Module Uranus.dll ............ [Build 240810, API 240810]
+000002.597: VSOP87(B) Uranus: Precision 1.0e-06, Terms 1827/5269
+000002.626: Module Neptune.dll ........... [Build 240810, API 240810]
+000002.653: VSOP87(B) Neptune: Precision 1.0e-06, Terms 391/2024
+000002.663: Finished initialising world
+000002.666: Module ShuttlePB.dll ......... [Build 240810, API 240810]
+000002.668: Finished initialising status
+000002.668: Finished initialising camera
+000002.669: Finished setting up render state
+000002.669: OrbitCrew start
+000034.110: OrbitCrew restore
+000035.770: OrbitCrew restore
+000037.411: OrbitCrew restore
+000038.807: OrbitCrew restore
+000040.396: OrbitCrew restore
+000043.112: OrbitCrew restore
+000045.328: OrbitCrew restore
+000046.645: OrbitCrew restore
+000050.599: OrbitCrew restore
+000051.975: OrbitCrew restore
+000053.287: OrbitCrew restore
+000054.591: OrbitCrew restore
+000055.884: OrbitCrew restore
+000057.184: OrbitCrew restore
+000058.504: OrbitCrew restore
+000059.861: OrbitCrew restore
+000061.211: OrbitCrew restore
+000062.604: OrbitCrew restore
+000064.032: OrbitCrew restore
+000065.460: OrbitCrew restore
+000066.887: OrbitCrew restore
+000068.331: OrbitCrew restore
+000069.781: OrbitCrew restore
+000071.221: OrbitCrew restore
+000073.167: OrbitCrew restore
+000074.875: OrbitCrew restore
+000076.746: OrbitCrew restore
+000078.198: OrbitCrew restore
+000079.593: OrbitCrew restore
+000081.051: OrbitCrew restore
+000082.448: OrbitCrew restore
+000083.981: OrbitCrew restore
+000085.425: OrbitCrew restore
+000086.815: OrbitCrew restore
+000088.713: OrbitCrew restore
+000090.584: OrbitCrew restore
+000092.203: OrbitCrew restore
+000094.076: OrbitCrew restore
+000095.929: OrbitCrew restore
+000097.681: OrbitCrew restore
+000110.358: OrbitCrew restore
+000112.305: OrbitCrew restore
+000114.131: OrbitCrew restore
+000115.778: OrbitCrew restore
+000117.647: OrbitCrew restore
+000119.372: OrbitCrew restore
+000121.288: OrbitCrew restore
+000123.153: OrbitCrew restore
+000125.115: OrbitCrew restore
+000126.745: OrbitCrew restore
+000128.598: OrbitCrew restore
+000130.256: OrbitCrew restore
+000132.120: OrbitCrew restore
+000133.959: OrbitCrew restore
+000135.895: OrbitCrew restore
+000137.638: OrbitCrew restore
+000139.657: OrbitCrew restore
+000141.526: OrbitCrew restore
+000143.168: OrbitCrew restore
+000144.860: OrbitCrew restore
+000146.649: OrbitCrew restore
+000148.539: OrbitCrew restore
+000150.214: OrbitCrew restore
+000152.050: OrbitCrew restore
+000153.625: OrbitCrew restore
+000155.300: OrbitCrew restore
+000156.936: OrbitCrew restore
+000158.407: OrbitCrew restore
+000160.316: OrbitCrew restore
+000162.324: OrbitCrew restore
+000164.122: OrbitCrew restore
+000166.079: OrbitCrew restore
+000167.848: OrbitCrew restore
+000169.857: OrbitCrew restore
+000171.823: OrbitCrew restore
+000173.759: OrbitCrew restore
+000175.625: OrbitCrew restore
+000177.614: OrbitCrew restore
+000179.308: OrbitCrew restore
+000180.830: OrbitCrew restore
+000182.649: OrbitCrew restore
+000184.506: OrbitCrew restore
+000186.495: OrbitCrew restore
+000188.379: OrbitCrew restore
+000190.045: OrbitCrew restore
+000191.912: OrbitCrew restore
+000193.598: OrbitCrew restore
+000195.498: OrbitCrew restore
+000197.309: OrbitCrew restore
+000198.957: OrbitCrew restore
+000200.800: OrbitCrew restore
+000202.477: OrbitCrew restore
+000204.304: OrbitCrew restore
+000205.916: OrbitCrew restore
+000207.778: OrbitCrew restore
+000209.562: OrbitCrew restore
+000211.231: OrbitCrew restore
+000213.059: OrbitCrew restore
+000214.895: OrbitCrew restore
+000216.549: OrbitCrew restore
+000218.091: OrbitCrew restore
+000219.613: OrbitCrew restore
+000221.472: OrbitCrew restore
+000223.442: OrbitCrew restore
+000225.436: OrbitCrew restore
+000227.122: OrbitCrew restore
+000229.035: OrbitCrew restore
+000230.718: OrbitCrew restore
+000232.412: OrbitCrew restore
+000234.262: OrbitCrew restore
+000235.896: OrbitCrew restore
+000237.737: OrbitCrew restore
+000239.568: OrbitCrew restore
+000241.240: OrbitCrew restore
+000243.077: OrbitCrew restore
+000244.683: OrbitCrew restore
+000246.473: OrbitCrew restore
+000248.243: OrbitCrew restore
+000249.876: OrbitCrew restore
+000255.936: OrbitCrew restore
+000257.232: OrbitCrew restore
+000258.858: OrbitCrew restore
+000260.635: OrbitCrew restore
+000262.391: OrbitCrew restore
+000264.080: OrbitCrew restore
+000265.767: OrbitCrew restore
+000267.499: OrbitCrew restore
+000269.223: OrbitCrew restore
+000270.901: OrbitCrew restore
+000272.434: OrbitCrew restore
+000274.097: OrbitCrew restore
+000275.930: OrbitCrew restore
+000277.752: OrbitCrew restore
+000279.420: OrbitCrew restore
+000288.556: OrbitCrew restore
+000290.220: OrbitCrew restore
+000291.941: OrbitCrew restore
+000293.492: OrbitCrew restore
+000295.185: OrbitCrew restore
+000296.869: OrbitCrew restore
+000298.605: OrbitCrew restore
+000300.373: OrbitCrew restore
+000309.554: OrbitCrew restore
+000318.873: OrbitCrew restore
+000320.653: OrbitCrew restore
+000322.362: OrbitCrew restore
+000324.051: OrbitCrew restore
+000325.578: OrbitCrew restore
+000327.394: OrbitCrew restore
+000329.229: OrbitCrew restore
+000330.973: OrbitCrew restore
+000332.781: OrbitCrew restore
+000334.471: OrbitCrew restore
+000336.159: OrbitCrew restore
+000338.139: OrbitCrew restore
+000340.167: OrbitCrew restore
+000342.079: OrbitCrew restore
+000344.046: OrbitCrew restore
+000345.914: OrbitCrew restore
+000347.840: OrbitCrew restore
+000349.752: OrbitCrew restore
+000351.491: OrbitCrew restore
+000353.501: OrbitCrew restore
+000355.569: OrbitCrew restore
+000357.426: OrbitCrew restore
+000359.297: OrbitCrew restore
+000361.207: OrbitCrew restore
+000363.097: OrbitCrew restore
+000364.975: OrbitCrew restore
+000366.798: OrbitCrew restore
+000368.550: OrbitCrew restore
+000370.267: OrbitCrew restore
+000372.211: OrbitCrew restore
+000374.133: OrbitCrew restore
+000375.790: OrbitCrew restore
+000377.497: OrbitCrew restore
+000387.057: OrbitCrew restore
+000388.619: OrbitCrew restore
+000390.716: OrbitCrew restore
+000392.635: OrbitCrew restore
+000394.581: OrbitCrew restore
+000396.607: OrbitCrew restore
+000402.445: OrbitCrew restore
+000404.195: OrbitCrew restore
+000406.186: OrbitCrew restore
+000408.167: OrbitCrew restore
+000409.920: OrbitCrew restore
+000411.879: OrbitCrew restore
+000413.640: OrbitCrew restore
+000415.569: OrbitCrew restore
+000417.321: OrbitCrew restore
+000419.232: OrbitCrew restore
+000421.109: OrbitCrew restore
+000422.841: OrbitCrew restore
+000424.523: OrbitCrew restore
+000426.400: OrbitCrew restore
+000428.181: OrbitCrew restore
+000430.045: OrbitCrew restore
+000431.885: OrbitCrew restore
+000433.647: OrbitCrew restore
+000435.413: OrbitCrew restore
+000437.066: OrbitCrew restore
+000438.592: OrbitCrew restore
+000440.431: OrbitCrew restore
+000442.255: OrbitCrew restore
+000444.025: OrbitCrew restore
+000445.866: OrbitCrew restore
+000447.548: OrbitCrew restore
+000449.281: OrbitCrew restore
+000451.022: OrbitCrew restore
+000452.570: OrbitCrew restore
+000454.343: OrbitCrew restore
+000456.186: OrbitCrew restore
+000458.026: OrbitCrew restore
+000459.779: OrbitCrew restore
+000468.349: OrbitCrew restore
+000470.080: OrbitCrew restore
+000471.896: OrbitCrew restore
+000473.557: OrbitCrew restore
+000475.110: OrbitCrew restore
+000476.841: OrbitCrew restore
+000478.675: OrbitCrew restore
+000480.798: OrbitCrew restore
+000482.748: OrbitCrew restore
+000484.671: OrbitCrew restore
+000486.570: OrbitCrew restore
+000488.488: OrbitCrew restore
+000490.375: OrbitCrew restore
+000492.382: OrbitCrew restore
+000494.116: OrbitCrew restore
+000495.842: OrbitCrew restore
+000497.769: OrbitCrew restore
+000499.693: OrbitCrew restore
+000501.416: OrbitCrew restore
+000503.294: OrbitCrew restore
+000505.183: OrbitCrew restore
+000507.204: OrbitCrew restore
+000509.118: OrbitCrew restore
+000510.894: OrbitCrew restore
+000512.814: OrbitCrew restore
+000514.701: OrbitCrew restore
+000516.410: OrbitCrew restore
+000518.370: OrbitCrew restore
+000520.222: OrbitCrew restore
+000521.921: OrbitCrew restore
+000523.426: OrbitCrew restore
+000525.406: OrbitCrew restore
+000527.319: OrbitCrew restore
+000529.289: OrbitCrew restore
+000531.264: OrbitCrew restore
+000533.042: OrbitCrew restore
+000535.037: OrbitCrew restore
+000536.994: OrbitCrew restore
+000539.059: OrbitCrew restore
+000540.826: OrbitCrew restore
+000546.603: OrbitCrew restore
+000548.240: OrbitCrew restore
+000550.024: OrbitCrew restore
+000552.109: OrbitCrew restore
+000553.873: OrbitCrew restore
+000555.821: OrbitCrew restore
+000557.747: OrbitCrew restore
+000559.423: OrbitCrew restore
+000561.308: OrbitCrew restore
+000563.075: OrbitCrew restore
+000564.985: OrbitCrew restore
+000566.871: OrbitCrew restore
+000568.810: OrbitCrew restore
+000570.604: OrbitCrew restore
+000572.373: OrbitCrew restore
+000573.890: OrbitCrew restore
+000575.680: OrbitCrew restore
+000577.543: OrbitCrew restore
+000579.383: OrbitCrew restore
+000581.282: OrbitCrew restore
+000582.949: OrbitCrew restore
+000584.708: OrbitCrew restore
+000586.487: OrbitCrew restore
+000588.107: OrbitCrew restore
+000589.847: OrbitCrew restore
+000591.629: OrbitCrew restore
+000600.874: OrbitCrew restore
+000602.608: OrbitCrew restore
+000604.295: OrbitCrew restore
+000606.051: OrbitCrew restore
+000607.730: OrbitCrew restore
+000609.195: OrbitCrew restore
+000610.852: OrbitCrew restore
+000612.582: OrbitCrew restore
+000621.673: OrbitCrew restore
+000623.263: OrbitCrew restore
+000624.900: OrbitCrew restore
+000626.624: OrbitCrew restore
+000628.371: OrbitCrew restore
+000629.832: OrbitCrew restore
+000634.031: OrbitCrew restore
+000635.732: OrbitCrew restore
+000637.550: OrbitCrew restore
+000639.259: OrbitCrew restore
+000641.029: OrbitCrew restore
+000642.807: OrbitCrew restore
+000644.497: OrbitCrew restore
+000646.150: OrbitCrew restore
+000647.669: OrbitCrew restore
+000649.623: OrbitCrew restore
+000651.557: OrbitCrew restore
+000653.532: OrbitCrew restore
+000655.522: OrbitCrew restore
+000657.526: OrbitCrew restore
+000659.471: OrbitCrew restore
+000661.238: OrbitCrew restore
+000663.192: OrbitCrew restore
+000665.188: OrbitCrew restore
+000666.940: OrbitCrew restore
+000668.910: OrbitCrew restore
+000670.762: OrbitCrew restore
+000672.648: OrbitCrew restore
+000674.324: OrbitCrew restore
+000676.379: OrbitCrew restore
+000678.086: OrbitCrew restore
+000679.992: OrbitCrew restore
+000681.834: OrbitCrew restore
+000683.548: OrbitCrew restore
+000685.479: OrbitCrew restore
+000687.298: OrbitCrew restore
+000688.936: OrbitCrew restore
+000690.640: OrbitCrew restore
+000692.213: OrbitCrew restore
+000694.105: OrbitCrew restore
+000696.184: OrbitCrew restore
+000698.186: OrbitCrew restore
+000700.145: OrbitCrew restore
+000702.124: OrbitCrew restore
+000704.220: OrbitCrew restore
+000706.260: OrbitCrew restore
+000710.552: OrbitCrew restore
+000712.362: OrbitCrew restore
+000714.177: OrbitCrew restore
+000715.878: OrbitCrew restore
+000717.802: OrbitCrew restore
+000719.829: OrbitCrew restore
+000721.555: OrbitCrew restore
+000723.426: OrbitCrew restore
+000725.310: OrbitCrew restore
+000727.055: OrbitCrew restore
+000728.975: OrbitCrew restore
+000730.840: OrbitCrew restore
+000732.571: OrbitCrew restore
+000734.421: OrbitCrew restore
+000736.321: OrbitCrew restore
+000738.071: OrbitCrew restore
+000739.780: OrbitCrew restore
+000741.946: OrbitCrew restore
+000743.936: OrbitCrew restore
+000745.906: OrbitCrew restore
+000747.617: OrbitCrew restore
+000749.547: OrbitCrew restore
+000751.283: OrbitCrew restore
+000762.950: OrbitCrew restore
+000764.838: OrbitCrew restore
+000766.847: OrbitCrew restore
+000768.636: OrbitCrew restore
+000770.633: OrbitCrew restore
+000772.646: OrbitCrew restore
+000774.410: OrbitCrew restore
+000776.274: OrbitCrew restore
+000777.951: OrbitCrew restore
+000779.885: OrbitCrew restore
+000781.539: OrbitCrew restore
+000783.235: OrbitCrew restore
+000785.023: OrbitCrew restore
+000786.426: OrbitCrew restore
+000788.413: OrbitCrew restore
+000790.191: OrbitCrew restore
+000792.162: OrbitCrew restore
+000797.923: OrbitCrew restore
+000799.548: OrbitCrew restore
+000801.296: OrbitCrew restore
+000803.126: OrbitCrew restore
+000805.023: OrbitCrew restore
+000806.910: OrbitCrew restore
+000808.959: OrbitCrew restore
+000810.976: OrbitCrew restore
+000812.709: OrbitCrew restore
+000814.614: OrbitCrew restore
+000816.385: OrbitCrew restore
+000818.299: OrbitCrew restore
+000819.974: OrbitCrew restore
+000821.799: OrbitCrew restore
+000823.550: OrbitCrew restore
+000825.127: OrbitCrew restore
+000826.896: OrbitCrew restore
+000828.662: OrbitCrew restore
+000830.633: OrbitCrew restore
+000832.389: OrbitCrew restore
+000834.211: OrbitCrew restore
+000836.088: OrbitCrew restore
+000837.959: OrbitCrew restore
+000839.615: OrbitCrew restore
+000841.482: OrbitCrew restore
+000851.858: OrbitCrew restore
+000853.728: OrbitCrew restore
+000855.550: OrbitCrew restore
+000857.335: OrbitCrew restore
+000859.077: OrbitCrew restore
+000860.925: OrbitCrew restore
+000862.764: OrbitCrew restore
+000864.314: OrbitCrew restore
+000866.202: OrbitCrew restore
+000868.019: OrbitCrew restore
+000869.796: OrbitCrew restore
+000880.065: OrbitCrew restore
+000881.908: OrbitCrew restore
+000883.759: OrbitCrew restore
