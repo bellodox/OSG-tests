@@ -76,6 +76,8 @@ jobs:
           if (Test-Path out/calls.jsonl) { python shuttlepb-orbit/crew/pack.py out/calls.jsonl $keep }
           foreach ($f in 'llama.err.txt', 'llama.out.txt') { if (Test-Path "out/$f") { Copy-Item "out/$f" $keep } }
           if (Test-Path out/replay) { tar -czf "$keep/replay.tar.gz" -C out replay }
+          # GitHub refuses a file over 100 MB and with it the whole push: leave such a file to the run's artifact
+          Get-ChildItem $keep -File | Where-Object Length -gt 95MB | ForEach-Object { "not kept in the branch, too large: $($_.Name)"; Remove-Item $_.FullName }
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           $data = if ($env:DATA) { $env:DATA } else { "shuttlepb-orbit/data" }
