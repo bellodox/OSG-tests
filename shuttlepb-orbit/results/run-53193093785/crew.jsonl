@@ -1,0 +1,8 @@
+{"llm_seconds": 1.4, "thinking": false, "finish": "stop", "read": 61, "reused": 0, "written": 2, "tokens_per_s": 16.33986928104575, "thought": "", "reply": "OK"}
+{"llm_seconds": 2.7, "thinking": false, "finish": "stop", "read": 86, "reused": 50, "written": 20, "tokens_per_s": 15.673890680387094, "thought": "", "reply": "{\n  \"lead\": 0,\n  \"dv\": 3000\n}"}
+{"llm_seconds": 3.0, "thinking": false, "finish": "stop", "read": 82, "reused": 58, "written": 23, "tokens_per_s": 15.822909991376514, "thought": "", "reply": "{\n  \"lead_s\": 1000,\n  \"dv\": 1500\n}"}
+{"llm_seconds": 3.7, "thinking": false, "finish": "stop", "read": 117, "reused": 50, "written": 26, "tokens_per_s": 15.607363679042683, "thought": "", "reply": "{\n  \"lead_s\": 1.0,\n  \"dv\": 1381.5\n}"}
+{"llm_seconds": 3.5, "thinking": false, "finish": "stop", "read": 106, "reused": 61, "written": 26, "tokens_per_s": 15.488881770887222, "thought": "", "reply": "{\n  \"lead_s\": 0.2,\n  \"dv\": 1381.5\n}"}
+{"llm_seconds": 3.6, "thinking": false, "finish": "stop", "read": 106, "reused": 61, "written": 26, "tokens_per_s": 15.240129577677722, "thought": "", "reply": "{\n  \"lead_s\": 0.0,\n  \"dv\": 1314.0\n}"}
+{"llm_seconds": 3.4, "thinking": false, "finish": "stop", "read": 103, "reused": 64, "written": 26, "tokens_per_s": 15.460806237755042, "thought": "", "reply": "{\n  \"lead_s\": 0.0,\n  \"dv\": 1314.0\n}"}
+{"llm_seconds": 1.7, "thinking": false, "finish": "stop", "read": 1, "reused": 166, "written": 26, "tokens_per_s": 15.53123984645195, "thought": "", "reply": "{\n  \"lead_s\": 0.0,\n  \"dv\": 1314.0\n}"}
