@@ -470,7 +470,8 @@ private:
         v->SetThrusterGroupLevel(lin[i][d], clampd(d ? -push[i] : push[i], 0, 1));
 
     // Under strong time acceleration one step lasts seconds: steering by the stick would overshoot further each step.
-    if ((cmd.mode == 0 || cmd.mode == 8) && oapiGetTimeAcceleration() > 10.0) { surfaces(0, 0, 0); return; }
+    // The step still in force decides, as it stays long for a frame after the acceleration is lowered.
+    if ((cmd.mode == 0 || cmd.mode == 8) && oapiGetSimStep() > 0.15) { surfaces(0, 0, 0); return; }
 
     if (cmd.mode > 0 && cmd.mode <= NAVMODE_HOLDALT) {      // the autopilot flies the attitude, as when a player presses its button
       surfaces(0, 0, 0);
