@@ -204,3 +204,8 @@ Another setup reads them with `node crew/osg_bridge.mjs <osg-multi dir> data/mul
 ## Stored data set aside
 `data-faulty-runs/` holds the OSG store of the runs flown before 2026-12-31, while the harness had control,
 forecast and planning faults. It is not loaded. `data/` started empty again with the run of 2026-12-31.
+
+## Starting from nothing
+
+With `empty records` in the trigger file a run starts with nothing stored. It keeps what it learns in
+`results/run-<id>/data`, and `data/` stays as it is.

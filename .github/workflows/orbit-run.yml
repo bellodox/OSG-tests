@@ -52,9 +52,14 @@ jobs:
           if (-not $env:MINUTES) {      # a push names the length in the trigger file, for example "40 minutes"
             $env:MINUTES = if ((Get-Content shuttlepb-orbit/trigger -Raw) -match '(\d+) minutes') { $Matches[1] } else { '335' }
           }
+          # "empty records" in the trigger file: start with nothing stored, in a folder of its own, and leave data/ as it is
+          $data = "shuttlepb-orbit/data"
+          if ((Get-Content shuttlepb-orbit/trigger -Raw) -match 'empty records') { $data = "shuttlepb-orbit/results/run-$env:GITHUB_RUN_ID/data" }
+          New-Item -ItemType Directory -Force $data | Out-Null
+          "DATA=$data" >> $env:GITHUB_ENV
           ./shuttlepb-orbit/run.ps1 -Sim sim -Llama llama -Model "$pwd/granite.gguf" `
             -Multi "$pwd/shuttlepb-orbit/runtime/multi" -Compute "$pwd/shuttlepb-orbit/runtime/compute" `
-            -Data "$pwd/shuttlepb-orbit/data" -Out out -Run "run-$env:GITHUB_RUN_ID" -Minutes $env:MINUTES
+            -Data "$pwd/$data" -Out out -Run "run-$env:GITHUB_RUN_ID" -Minutes $env:MINUTES
       - name: Keep the OSG data in this branch
         if: always()
         shell: pwsh
@@ -70,10 +75,12 @@ jobs:
           if (Test-Path out/replay) { tar -czf "$keep/replay.tar.gz" -C out replay }
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add shuttlepb-orbit/data shuttlepb-orbit/results
+          $data = if ($env:DATA) { $env:DATA } else { "shuttlepb-orbit/data" }
+          if (Test-Path $data) { git add $data }
+          git add shuttlepb-orbit/results
           git commit -qm "OSG data and results of run $env:GITHUB_RUN_ID"
           git pull -q --rebase
           git push -q
       - uses: actions/upload-artifact@v7
         if: always()
-        with: { name: crew-run, path: "out\nshuttlepb-orbit/data" }
+        with: { name: crew-run, path: "out\n${{ env.DATA || 'shuttlepb-orbit/data' }}" }
