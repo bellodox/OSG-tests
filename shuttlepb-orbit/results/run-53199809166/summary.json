@@ -1,0 +1,27 @@
+{
+ "goal": "moon-orbit",
+ "flights": 5,
+ "departures": 5,
+ "brakings": 5,
+ "orbits": 5,
+ "in_a_row": 5,
+ "best_in_a_row": 5,
+ "rehearsals": 182,
+ "granite": 0,
+ "laya": 136,
+ "reflex": 46,
+ "stored_before": {
+  "worked": {
+   "departure": [
+    140.2399999999995,
+    3331.6000000000067
+   ],
+   "braking": [
+    58.599999999997664,
+    1471.5
+   ]
+  }
+ },
+ "mastered": true,
+ "osg_notes_total": 5092
+}

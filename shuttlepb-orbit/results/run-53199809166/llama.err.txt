@@ -1,0 +1,17 @@
+0.00.003.623 I srv  llama_server: initializing ...
+0.00.024.372 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.025.987 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+0.00.038.924 I srv    load_model: loading model 'D:\a\OSG-tests\OSG-tests/granite.gguf'
+0.02.142.860 I cmn          init: llama threadpool init, n_threads = 4
+0.02.536.556 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 16384, kv_unified = 'false'
+0.02.550.887 W srv          init: chat template supports preserving reasoning, it is enabled by default (may use more tokens, disable via --no-reasoning-preserve)
+0.02.550.968 I srv  server_run_i: model loaded
+0.02.551.176 I srv  server_on_li: listening on http://127.0.0.1:8080
+0.21.254.942 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 0, t_last = -1
+0.21.255.052 I slot launch_slot_: id  0 | task 0 | processing task, is_child = 0
+0.23.117.979 I slot print_timing: id  0 | task 0 | prompt eval time =    1795.80 ms /    61 tokens (   29.44 ms per token,    33.97 tokens per second)
+0.23.117.998 I slot print_timing: id  0 | task 0 |        eval time =      67.00 ms /     2 tokens (   67.00 ms per token,    14.92 tokens per second)
+0.23.118.000 I slot print_timing: id  0 | task 0 |       total time =    1862.80 ms /    63 tokens
+0.23.118.001 I slot print_timing: id  0 | task 0 |    graphs reused =          1
+0.23.118.003 I slot print_timing: id  0 | task 0 |   graph reallocs =          0    /     0        (same size) / (changed size)
+0.23.118.072 I slot      release: id  0 | task 0 | stop processing: n_tokens = 62, truncated = 0
