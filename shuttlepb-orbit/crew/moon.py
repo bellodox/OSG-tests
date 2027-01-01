@@ -9,7 +9,7 @@ from foresee import solve
 
 GM_EARTH, GM_MOON, GM_SUN = 398600441800000.0, 4904000000000.0, 1.32712440018e20
 MOON_RADIUS = 1738000.0
-ORDER = 10
+ORDER = 14
 
 
 def _mul(a, b, k):
@@ -79,7 +79,9 @@ def coast(call, state, seconds, stop_past_moon=False):
     while True:
         r, m = state[0:3], state[6:9]
         near = min(math.sqrt(math.dist(r, (0, 0, 0)) ** 3 / GM_EARTH), math.sqrt(math.dist(r, m) ** 3 / GM_MOON))
-        h = min(0.15 * near, 21600.0, seconds - t)
+        # a fast pass needs shorter steps: a fifth of the time the ship takes to cover its distance to the Moon
+        near = min(near, math.dist(r, m) / max(1.0, math.dist(state[3:6], state[9:12])))
+        h = min(0.2 * near, 21600.0, seconds - t)
         x = series(state)
         ship, moon = x[0], x[1]
 
@@ -100,7 +102,7 @@ def coast(call, state, seconds, stop_past_moon=False):
         state = [v for body in x for v in ([solve(call, body[a], h) for a in range(3)]
                                            + [solve(call, _rate(body[a]), h) for a in range(3)])]
         t, steps = t + h, steps + 1
-        gone = best["height_m"] < 0 or (stop_past_moon and math.dist(state[0:3], state[6:9]) - MOON_RADIUS
+        gone = (best["height_m"] < 0 and not stop_past_moon) or (stop_past_moon and math.dist(state[0:3], state[6:9]) - MOON_RADIUS
                                         > best["height_m"] + 3e7)
         if t >= seconds - 1e-6 or gone or steps >= 6000:
             return state, best
@@ -121,8 +123,8 @@ def burn(call, state, dv, fuel, against_moon=False, parts=12):
     The burn is cut into parts, each a push in the middle of a short coast. Returns the state after it."""
     seconds = burn_seconds(dv, fuel)
     mass, step = EMPTY_KG + fuel, seconds / parts
-    for _ in range(parts):
-        state = list(coast(call, state, step / 2)[0])
+    state = list(coast(call, state, step / 2)[0])
+    for part in range(parts):
         left = mass - MAIN_N / EXHAUST_M_S * step
         push = EXHAUST_M_S * math.log(mass / left)
         way = [state[9 + a] - state[3 + a] for a in range(3)] if against_moon else state[3:6]
@@ -136,7 +138,7 @@ def burn(call, state, dv, fuel, against_moon=False, parts=12):
             way = [math.cos(NOSE_OUT) * way[a] + math.sin(NOSE_OUT) * out[a] / size for a in range(3)]
         for a in range(3):
             state[3 + a] += push * way[a]
-        state, mass = list(coast(call, state, step / 2)[0]), left
+        state, mass = list(coast(call, state, step if part < parts - 1 else step / 2)[0]), left
     return state
 
 
@@ -150,3 +152,15 @@ def orbit(state):
     h2 = r * r * v2 - rv * rv
     low = h2 / GM_MOON / (1 + ecc) - MOON_RADIUS
     return low, (h2 / GM_MOON / (1 - ecc) - MOON_RADIUS if ecc < 1 else None), ecc
+
+
+def ahead(call, state):
+    """A function giving the state any number of seconds ahead, going on from the nearest earlier one it has."""
+    known = {0.0: state}
+
+    def at(seconds):
+        start = max(t for t in known if t <= seconds)
+        if seconds > start:
+            known[seconds] = coast(call, known[start], seconds - start)[0]
+        return known[seconds]
+    return at

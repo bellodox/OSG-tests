@@ -33,6 +33,7 @@ PHASES = {
 }
 MOVES = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)]
 SIZES = {"huge": 4.0, "large": 1.0, "medium": 0.25, "small": 0.06, "tiny": 0.015}
+LIMIT = {"departure": 400, "braking": 150}  # rehearsals of one burn before giving up on the best values
 STUCK = 40                                  # attempts without a gain before Granite is asked for new values
 
 
@@ -201,13 +202,14 @@ def main():
 
     def rehearse_departure(obs):
         """Values -> what the forecast gives for them, from the ship's present state."""
-        state, now, call = moon.state_of(obs), lead(obs), crew.compute.call
+        now, call = lead(obs), crew.compute.call
+        at = moon.ahead(call, moon.state_of(obs))
 
         def run(v):
             wait = (now - v[0]) % 360 / 360 * obs["period_s"]
             if wait < 60:                                       # too late for this time round
                 wait += obs["period_s"]
-            before = moon.coast(call, state, wait)[0]
+            before = at(wait)
             after = moon.burn(call, before, v[1], obs["fuel_kg"])
             best = moon.coast(call, after, 6 * 86400.0, stop_past_moon=True)[1]
             miss = best["height_m"] / 1000
@@ -218,12 +220,13 @@ def main():
     def rehearse_braking(obs):
         state, call = moon.state_of(obs), crew.compute.call
         closest = moon.coast(call, state, 3 * 86400.0, stop_past_moon=True)[1]["in_s"]
+        at = moon.ahead(call, state)
 
         def run(v):
             wait = closest - v[0]
             if wait < 200:
                 return 2e6 + v[0], False, "too early to get ready", obs["t"]
-            before = moon.coast(call, state, wait)[0]
+            before = at(wait)
             after = moon.burn(call, before, v[1], obs["fuel_kg"], against_moon=True)
             low, peak, ecc = moon.orbit(after)
             speed = math.dist(after[3:6], after[9:12])
@@ -240,7 +243,16 @@ def main():
         run = rehearse_departure(obs) if phase == "departure" else rehearse_braking(obs)
         tried, best, repeat, scale, dry, counts = set(), None, None, 1.0, 0, {}
         began, last, chosen = time.time(), "", {"granite": 0, "laya": 0, "reflex": 0}
+        count = 0
         while time.time() < deadline:
+            count += 1
+            if count > LIMIT[phase]:
+                if phase == "braking":                          # the Moon will not wait: fly the best found
+                    v, start, last = best[1], best[2], best[3]
+                    who = "reflex"
+                    break
+                best, repeat, scale, dry, count = None, None, 1.0, 0, 0     # departure: begin again
+                worked.pop(phase, None)
             change = size = ""
             if best is None and phase in worked:
                 v, who = worked[phase], "reflex"                # start from what worked last
@@ -252,7 +264,7 @@ def main():
             else:
                 open_ = neighbours(best[1], phase, tried, scale)
                 while len(open_) < 2:                           # too few left to choose from: finer steps
-                    scale /= 3
+                    scale = scale / 3 if scale > 1e-3 else 3.0     # all tried nearby: finer, then wider
                     open_ = neighbours(best[1], phase, tried, scale)
                 if repeat and repeat[1] in open_.get(repeat[0], {}):
                     (change, size), who = repeat, "reflex"
@@ -274,7 +286,7 @@ def main():
             repeat = (change, size) if better and change else None
             dry = 0 if better else dry + 1
             if better:
-                best = (score, v, start, last)
+                best, scale = (score, v, start, last), 1.0
             stats[who] += 1
             stats["rehearsals"] += 1
             chosen[who] += 1
