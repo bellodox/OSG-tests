@@ -5,6 +5,11 @@ $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force $Out, $Data, "$Out/io" | Out-Null
 $Out = (Resolve-Path $Out).Path; $Sim = (Resolve-Path $Sim).Path
 Copy-Item "$PSScriptRoot/orbit.scn" "$Sim/Scenarios/"
+# "start date MJD <day>" in the trigger file: the same scenario on another date, so the Moon stands elsewhere
+if ((Get-Content "$PSScriptRoot/trigger" -Raw) -match 'start date MJD (\d+(\.\d+)?)') {
+  (Get-Content "$Sim/Scenarios/orbit.scn") -replace 'Date MJD [\d.]+', "Date MJD $($Matches[1])" | Set-Content "$Sim/Scenarios/orbit.scn"
+}
+"Scenario: $((Select-String 'Date MJD' "$Sim/Scenarios/orbit.scn").Line.Trim())"
 $env:ORBIT_RUN = $Run
 $aim = (Get-Content "$PSScriptRoot/crew/goals.json" -Raw | ConvertFrom-Json).$Goal
 if (-not $aim) { throw "no goal named $Goal in goals.json" }
