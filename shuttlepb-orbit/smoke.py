@@ -100,6 +100,14 @@ for _ in range(20):
         break
 parked = o
 print(json.dumps(parked))
+# Which way the "normal" autopilot pushes, against the forecast's r x v: the crew's forecasts rely on it.
+o = fly(90, mode=5)
+r, v0 = o["r"], o["v"]
+o = fly(2, main=1, mode=5)
+across = [r[1] * v0[2] - r[2] * v0[1], r[2] * v0[0] - r[0] * v0[2], r[0] * v0[1] - r[1] * v0[0]]
+gained = [o["v"][i] - v0[i] for i in range(3)]
+normal_sign = sum(a * b for a, b in zip(across, gained)) / (math.hypot(*across) * math.hypot(*gained))
+print(f"normal autopilot burn against r x v: cosine {normal_sign:+.3f}")
 o = fly(600, warp=10)
 o = fly(moon.burn(exact, moon.state_of(o), 3100, o["fuel_kg"])[1]["seconds"], main=1)
 burnt = o
@@ -120,6 +128,7 @@ before = o["tgt_speed"]
 o = fly(10, main=1, mode=8)
 print(f"mode 8 burn: speed relative to the Moon {before:.0f} -> {o['tgt_speed']:.0f} m/s, time to closest {o.get('tgt_pet_s')} s")
 long_checks = {
+    "normal burn points the way the forecast assumes": normal_sign > 0.9,
     "a turning ship survives time acceleration": spun > 0.005 and math.isfinite(o["rate"]) and math.isfinite(o["fuel_kg"]),
     "burning against the Moon-relative motion slows the ship": before - o["tgt_speed"] > 200 and "tgt_pet_s" in o,
     "parking orbit restored": abs(parked["pe_km"] - 250) < 30 and abs(parked["ap_km"] - 250) < 30

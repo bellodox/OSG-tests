@@ -211,14 +211,33 @@ With `empty records` in the trigger file a run starts with nothing stored. It ke
 
 ## Moon crossing (`crew/depart.py`)
 
-From an Earth orbit to an orbit around the Moon, with the crew choosing every burn value.
+Each flight starts in a 250 km circular orbit in the Moon's orbital plane (500 kg fuel). Goal: orbit of the Moon with
+the low side over 50 km and the peak under 1000 km, still there one revolution later, five times in a row.
 
-- Each flight starts at the same place in a 250 km circular orbit in the Moon's orbital plane, with 500 kg fuel. The plugin places the ship there; this is a set starting point, not an orbit the crew flew.
-- Before each burn the crew rehearses it: it chooses values, OSG Compute (`osg_flight`, added in Compute.18) flies them forward from the ship's state at that moment under Earth, Moon and Sun gravity, and the crew changes them until the result meets the goal. Only then is the burn flown. Old values are only a starting point, since the same burn gives another pass once the Moon has moved.
-- Both burns are rehearsed before leaving the Earth: a departure counts only if a braking burn is found for it.
-- Departure: when to burn (how far ahead the Moon is) and how hard. Braking: how long before the closest pass and how hard. The ship points against its motion relative to the Moon (plugin mode 8), because the retrograde button stays tied to the Earth.
-- Success: an orbit with the low side over 50 km and the peak under 1000 km, engines off, still so one revolution later. The run stops after five in a row or when time runs out.
-- Who chooses: Granite (System 2) names the first values and new ones after 40 rehearsals without a gain. A reflex starts from what worked on the last flight and repeats a change that helped. Laya picks the other changes and their size, always among at least two. Laya is not trained, so its picks alone are no better than chance; the rehearsals in OSG Compute and the records in OSG Multi make the progress.
-- Set by code: the starting orbit, burning with or against the motion, the menu of changes and step units, the limits and the goal.
+**The crew chooses every burn:** direction (prograde, retrograde, normal, antinormal, against the Moon-relative
+motion), start and dv. There are four kinds: departure, correction on the way, braking, and trim in orbit round the
+Moon. Each is rehearsed before it is flown.
+
+| Layer | What it does |
+|---|---|
+| System 0 | This code and the plugin wait, turn the ship with the autopilot, burn and cut off |
+| System 1 | Laya and a reflex: start from what memory says worked, pick which memory to read and which change to try |
+| System 2 | Granite, only when there is nothing to start from, no gain in 40 rehearsals, or System 1 asks |
+
+**OSG tools the agents have** (`crew/agent.py`): every OSG Compute tool, OSG Multi (notes, search, context, flight
+samples, events, similar situations, saving findings), a forecast of one burn, and the ship's throttle, RCS and
+autopilot buttons.
+
+**Calculations** are done by OSG Compute (`osg_flight`, added in Compute.18): flight under Earth, Moon and Sun gravity,
+burns, closest pass, braking needed, orbit round the Moon. Every call and reply is in `calls.jsonl`.
+
+**Learning:** every flight, failed ones too, leaves a lesson and its burns in OSG Multi and its path as telemetry.
+At the end of a run System 1's decision layers are trained on what its choices led to (`crew/learn_laya.py`).
+**Reassessing:** every 6 simulated hours on the way the pass is forecast again and corrected if it will miss; a wrong
+orbit after braking is repaired with a trim burn.
+
+**Set by code:** the starting orbit, the goal and the margins kept in rehearsal, the units of a step, and time
+acceleration. Rehearsed burns use the main engine only. The sign of "normal" in the forecast has not been checked
+against the simulator yet (`smoke.py` checks it).
 
 To run it, put `moon` in `shuttlepb-orbit/trigger`; its records are kept in `shuttlepb-orbit/moon-data`.

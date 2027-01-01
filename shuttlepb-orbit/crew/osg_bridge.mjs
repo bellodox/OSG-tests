@@ -69,7 +69,7 @@ async function handle(m) {
     const stored = { ...note, elementId: item.elementId, version: item.version };
     notes.push(stored);
     remembered(stored);
-    if (m.kind === 'lesson') await remember(store, 'ShuttlePB ground to 200 km orbit', note.text, m.outcome || 'open', ['ShuttlePB']);
+    if (m.kind === 'lesson') await remember(store, m.task || 'ShuttlePB ground to 200 km orbit', note.text, m.outcome || 'open', ['ShuttlePB']);
     return { elementId: stored.elementId, version: stored.version };
   }
   if (m.op === 'notes') {

@@ -123,10 +123,20 @@ def _burn(gm, state, burn, watch, b, parts=12):
         left = mass - thrust / exhaust * step
         push = exhaust * math.log(mass / left)
         s = state[0]
-        if burn['direction'] == 'against_body':
-            way = [state[burn['body']][3 + a] - s[3 + a] for a in range(3)]
-        else:
-            way = s[3:6]
+        way_of, ref = burn['direction'], burn.get('body', 0)
+        # position and speed of the vessel as seen from the reference body
+        seen = [s[a] - (state[ref][a] if ref else 0.0) for a in range(6)]
+        if way_of == 'against_body':
+            way = [-x for x in seen[3:6]]
+        elif way_of == 'prograde':
+            way = seen[3:6]
+        elif way_of == 'retrograde':
+            way = [-x for x in seen[3:6]]
+        else:                                               # normal: along r x v of the reference body
+            r, v = seen[0:3], seen[3:6]
+            way = [r[1] * v[2] - r[2] * v[1], r[2] * v[0] - r[0] * v[2], r[0] * v[1] - r[1] * v[0]]
+            if way_of == 'antinormal':
+                way = [-x for x in way]
         size = math.dist(way, (0, 0, 0))
         req(size > 0, 'Burn direction undefined at zero speed')
         way = [w / size for w in way]
@@ -157,6 +167,21 @@ def _orbit(gm, state, watch):
             'ecc': ecc, 'distance_m': r, 'speed_m_s': math.sqrt(v2)}
 
 
+def _angle(gm, state, i):
+    """Degrees body i is ahead of the vessel, measured along the vessel's motion round the origin."""
+    r, v, m = state[0][0:3], state[0][3:6], state[i][0:3]
+    cross = lambda p, q: [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]]
+    n = cross(r, v)
+    size = math.dist(n, (0, 0, 0))
+    req(size > 0, 'Angle undefined')
+    n = [x / size for x in n]
+    flat = [m[a] - sum(m[c] * n[c] for c in range(3)) * n[a] for a in range(3)]
+    inverse = 2 / math.dist(r, (0, 0, 0)) - sum(x * x for x in v) / gm[0]
+    return (math.degrees(math.atan2(sum(cross(r, flat)[a] * n[a] for a in range(3)),
+                                    sum(r[a] * flat[a] for a in range(3)))) % 360,
+            2 * math.pi * math.sqrt(inverse ** -3 / gm[0]) if inverse > 0 else None)
+
+
 def run(args, b):
     bodies, vessel, watch = args['bodies'], args['vessel'], args.get('watch')
     gm = [float(x['gm']) for x in bodies]
@@ -167,11 +192,14 @@ def run(args, b):
     state = [[float(c) for c in vessel['r'] + vessel['v']]]
     state += [[float(c) for c in x['r'] + x['v']] for x in bodies[1:]]
     out = {}
+    if watch:
+        out['angle_deg'], out['period_s'] = _angle(gm, state, watch['body'])
     burn = args.get('burn')
     if burn:
         req(burn['exhaust_m_s'] > 0 and burn['thrust_n'] > 0 and burn['mass_kg'] > 0, 'Invalid engine or mass')
+        req(0 <= burn.get('body', 0) < len(bodies), 'burn.body must name a body')
         if burn['direction'] == 'against_body':
-            req(1 <= burn.get('body', 0) < len(bodies), 'against_body needs burn.body')
+            req(burn.get('body', 0) >= 1, 'against_body needs burn.body')
         state, mass, seconds = _burn(gm, state, burn, watch, b)
         out['mass_kg'], out['burn_s'] = mass, seconds
     state, best, elapsed, steps = _coast(gm, state, float(args['seconds']), watch, args.get('stop_past', False), b)
@@ -179,6 +207,14 @@ def run(args, b):
                 'bodies': [{'r': s[0:3], 'v': s[3:6]} for s in state[1:]], 'elapsed_s': elapsed, 'steps': steps})
     if watch:
         out['closest'], out['orbit'] = best, _orbit(gm, state, watch)
+        i, radius = watch['body'], watch['radius_m']
+        o = out['orbit']
+        o['excess_m_s'] = (math.sqrt(max(0.0, o['speed_m_s'] ** 2 - 2 * gm[i] / o['distance_m'])))
+        if best and 'capture_peak_m' in watch:              # braking needed at the closest pass to stay
+            r, top = radius + max(0.0, best['height_m']), radius + watch['capture_peak_m']
+            low, top = min(r, top), max(r, top)
+            stay = math.sqrt(2 * gm[i] * (top if r == low else low) / (r * (low + top)))
+            best['capture_dv_m_s'] = max(0.0, best['speed_m_s'] - stay)
     body = json.dumps({'version': VERSION, 'input': {k: v for k, v in args.items() if k != 'budget'}, 'output': out},
                       sort_keys=True, separators=(',', ':'), allow_nan=False)
     return {'status': 'computed', 'verification': 'floating point Taylor integration, not an exact proof',
