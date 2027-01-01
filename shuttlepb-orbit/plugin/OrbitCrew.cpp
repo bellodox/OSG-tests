@@ -469,6 +469,9 @@ private:
       for (int d = 0; d < 2; ++d)
         v->SetThrusterGroupLevel(lin[i][d], clampd(d ? -push[i] : push[i], 0, 1));
 
+    // Under strong time acceleration one step lasts seconds: steering by the stick would overshoot further each step.
+    if (cmd.mode == 0 && oapiGetTimeAcceleration() > 10.0) { surfaces(0, 0, 0); return; }
+
     if (cmd.mode > 0) {      // the autopilot flies the attitude, as when a player presses its button
       surfaces(0, 0, 0);
       return;
