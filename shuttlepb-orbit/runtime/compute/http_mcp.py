@@ -75,7 +75,7 @@ class Handler(BaseHTTPRequestHandler):
                 if now-self.server.sessions[sid]['last']>SESSION_TTL:del self.server.sessions[sid]
             if len(self.server.sessions)>=MAX_SESSIONS:self.error(429,'Session capacity');return
             v=p['protocolVersion'] if p['protocolVersion'] in SUPPORTED else SUPPORTED[0];sid=secrets.token_urlsafe(24);self.server.sessions[sid]={'version':v,'scope':scope,'last':now,'ready':False}
-            self.respond(200,rpc({'protocolVersion':v,'capabilities':{'tools':{'listChanged':False}},'serverInfo':{'name':'osg-compute','version':'0.4.0-compute.17'},'instructions':'Local bounded computation; exact and numeric results distinguished. Publish requires authorized scope and expected HEAD.'}),{'Mcp-Session-Id':sid});return
+            self.respond(200,rpc({'protocolVersion':v,'capabilities':{'tools':{'listChanged':False}},'serverInfo':{'name':'osg-compute','version':'0.4.0-compute.18'},'instructions':'Local bounded computation; exact and numeric results distinguished. Publish requires authorized scope and expected HEAD.'}),{'Mcp-Session-Id':sid});return
         session=self.session(scope)
         if session is None:return
         if 'id' not in m:

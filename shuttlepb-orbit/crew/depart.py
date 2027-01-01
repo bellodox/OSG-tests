@@ -163,6 +163,13 @@ def main():
              "best_in_a_row": 0, "rehearsals": 0, "granite": 0, "laya": 0, "reflex": 0,
              "stored_before": {"worked": dict(worked)}}
 
+    def compute(name, args):
+        """Every OSG Compute call goes into the full log with its input and output."""
+        began = time.time()
+        out = crew.compute.call(name, args)
+        crew.record("compute", name, "pilot", args, out, round(time.time() - began, 3))
+        return out
+
     def say(record):
         print(json.dumps(record), flush=True)
 
@@ -211,7 +218,7 @@ def main():
     def rehearse_departure(obs, found):
         """Values -> what the forecast gives for them, from the ship's present state. `found` gets the braking burn
         rehearsed for a departure that counts."""
-        now, call = lead(obs), crew.compute.call
+        now, call = lead(obs), compute
         at = moon.ahead(call, moon.state_of(obs))
 
         def run(v):
@@ -219,7 +226,7 @@ def main():
             if wait < 60:                                       # too late for this time round
                 wait += obs["period_s"]
             before = at(wait)
-            after = moon.burn(call, before, v[1], obs["fuel_kg"])
+            after, burnt = moon.burn(call, before, v[1], obs["fuel_kg"])
             best = moon.coast(call, after, 6 * 86400.0, stop_past_moon=True)[1]
             miss, fast = best["height_m"] / 1000, too_fast(best["height_m"], best["speed_m_s"])
             score, start = abs(miss - AIM_KM) + fast, obs["t"] + wait
@@ -229,9 +236,7 @@ def main():
             if abs(miss - AIM_KM) > REHEARSED_PASS_KM:
                 return score, False, text, start
             # this departure would do: now rehearse the braking that follows it
-            seconds = moon.burn_seconds(v[1], obs["fuel_kg"])
-            fuel = obs["fuel_kg"] - moon.MAIN_N / moon.EXHAUST_M_S * seconds
-            braking = plan("braking", rehearse_braking(after, start + seconds, fuel),
+            braking = plan("braking", rehearse_braking(after, start + burnt["seconds"], burnt["fuel_kg"]),
                            found.get("braking") or worked.get("braking"), ahead=True)
             if not braking:
                 return score + 200.0, False, text + ", no braking found", start
@@ -241,7 +246,7 @@ def main():
 
     def rehearse_braking(state, t, fuel):
         """The same for the braking burn, from a state of the ship at time t: flown now, or forecast."""
-        call = crew.compute.call
+        call = compute
         closest = moon.coast(call, state, 3 * 86400.0, stop_past_moon=True)[1]["in_s"]
         at = moon.ahead(call, state)
 
@@ -250,8 +255,8 @@ def main():
             if wait < 200:
                 return 2e6 + v[0], False, "too early to get ready", t
             before = at(wait)
-            after = moon.burn(call, before, v[1], fuel, against_moon=True)
-            low, peak, ecc = moon.orbit(after)
+            after = moon.burn(call, before, v[1], fuel, against_moon=True)[0]
+            low, peak, ecc = moon.orbit(call, after)
             speed = math.dist(after[3:6], after[9:12])
             score = orbit_error(low / 1000, (peak or 0) / 1000, ecc,
                                 left_over_speed(math.dist(after[0:3], after[6:9]), speed), REHEARSED_ORBIT_KM)
@@ -371,7 +376,7 @@ def main():
         if phase in ("coast", "align", "braking", "holding") and obs["attempt"] != flight:
             over(False, "the simulator restarted the flight: " + obs.get("restart", ""), obs)
         if phase == "burning" and obs.get("event") == "heartbeat":
-            _, best = moon.coast(crew.compute.call, moon.state_of(obs), 6 * 86400.0, stop_past_moon=True)
+            _, best = moon.coast(compute, moon.state_of(obs), 6 * 86400.0, stop_past_moon=True)
             miss = best["height_m"] / 1000.0
             ok = PASS_KM[0] <= miss <= PASS_KM[1]
             learn("departure", depart, ok, f"passes {miss:.0f} km from the Moon's surface",
@@ -424,7 +429,7 @@ def main():
                 send(command(seen, max(0.02, min(left, 30.0)), mode=8))
                 continue
             phase = "braking"
-            send(command(seen, moon.burn_seconds(brake["dv"], obs["fuel_kg"]), main=1, mode=8))
+            send(command(seen, moon.burn(compute, moon.state_of(obs), brake["dv"], obs["fuel_kg"], True)[1]["seconds"], main=1, mode=8))
             continue
         if phase == "start":
             send(restore_line(obs, PARK_LEAD), "restore.txt")
@@ -447,7 +452,7 @@ def main():
                 send(command(seen, min(left if left < 20 else left - 15, 600.0), warp=10 if left >= 20 else 1))
             else:
                 phase, left_at = "burning", obs["t"]
-                send(command(seen, moon.burn_seconds(depart["dv"], obs["fuel_kg"]), main=1))
+                send(command(seen, moon.burn(compute, moon.state_of(obs), depart["dv"], obs["fuel_kg"])[1]["seconds"], main=1))
     stats["mastered"] = stats["in_a_row"] >= wanted
     stats["osg_notes_total"] = crew.osg.ask({"op": "notes", "limit": 1})["total"]
     (crew.out / "summary.json").write_text(json.dumps(stats, indent=1))

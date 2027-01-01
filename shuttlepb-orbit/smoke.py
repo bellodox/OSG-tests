@@ -53,14 +53,9 @@ sys.path.insert(0, str(Path(__file__).parent / "crew"))
 import moon
 
 
-def exact(_, args):       # stands in for OSG Compute: the same series, evaluated here
-    from fractions import Fraction
-    t = Fraction(int(args["domain"][0][0]), int(args["domain"][0][1]))
-    v = 0.0
-    for n, d in reversed(args["coefficients"]):
-        v = v * float(t) + int(n) / int(d)
-    v = Fraction(v)
-    return {"receipt": {"body": {"bounds": [[v.numerator, v.denominator]]}}}
+from crew import Compute   # the real OSG Compute, as the crew uses it
+
+exact = Compute(Path(__file__).parent / "runtime" / "compute", Path(sys.argv[1]) / "compute.sqlite").call
 
 
 # The forecast's Moon against the simulator's Moon: carried from the first observation to the last before the restart.
@@ -106,7 +101,7 @@ for _ in range(20):
 parked = o
 print(json.dumps(parked))
 o = fly(600, warp=10)
-o = fly(moon.burn_seconds(3100, o["fuel_kg"]), main=1)
+o = fly(moon.burn(exact, moon.state_of(o), 3100, o["fuel_kg"])[1]["seconds"], main=1)
 burnt = o
 print(json.dumps(burnt))
 o = fly(1.5, mode=0)                                  # leave the ship turning, then accelerate time at once

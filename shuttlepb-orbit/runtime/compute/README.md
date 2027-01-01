@@ -119,6 +119,12 @@ A single local SQLite capability registry remains the versioned identity/depende
 
 See `run-family/summary.json`, `run-family/calls.json`, and `test-results-v0.2.txt` for the actual measurements and validation. The benchmark compares shared exact windows to cached independent calculations, factorized and full symbolic responses to prefix-cached direct simulation, and a twelve-axis separable control to direct execution and analytical cosines. It also checks held-out edit pairs, new observables, a large entangled dependency cone that correctly falls back to direct execution, conditional minimum-probe selection, restart reuse, and compact extrema output. Timings include local MCP request/response overhead and registry reads, exclude process startup, live cloud retrieval, LLM inference and external checking unless reported explicitly. Warm comparisons exclude compilation; report cold compilation separately. All circuit values are numerical cross-checks, with independent direct checker samples; exact recurrence residues are independently verified exhaustively for the requested 1,024 indices. No quantum hardware comparison, general quantum advantage, native OSG performance, live LLM A/B or novel general mathematical law discovery established. A well-specialized classical method (e.g. direct cosine evaluation for the separable example) can be faster. The gain demonstrated here is workload-aware reuse and selective resolution, not uniquely a graph database speedup.
 
+## Compute.18 addition: `osg_flight`
+
+Flies one vessel under the gravity of up to eight point masses, with an optional engine burn, and reports the closest
+pass and the orbit round a watched body. The motion is integrated as a power series (Taylor method) in floating point.
+The result carries a SHA-256 receipt of input and output; it is not an exact proof and is not a simulator result.
+
 ## Compute.5 additions
 
 See [Compute.5 implementation and verification](../../docs/COMPUTE5.md) for active exact fields, rational enclosures, proof tasks, selective Mathlib metadata, and the external checker boundary.

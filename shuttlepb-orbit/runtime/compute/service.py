@@ -2,6 +2,7 @@
 SQLite is a sidecar asset/capability registry, not the native OSG database.
 """
 from __future__ import annotations
+import math
 import json
 import sqlite3
 from pathlib import Path
@@ -11,6 +12,7 @@ import itertools
 import os
 import compute5
 import compute6
+import flight
 import proof_tasks
 import proof_tools
 
@@ -259,6 +261,11 @@ DESCRIPTIONS.update({
  'osg_proof_ledger':'Append-only hash-chained ledger linking claims to formal targets, check receipts and reviews, and trajectory segments to physics facts and interaction bubbles (a fact counts only if its certificate check was computed from exactly the cited segments). Read: status, verify, get, list. append needs local publication and the current ledger head. Receipts and reviews are unauthenticated assertions; status never exceeds what the receipts support.',
 })
 
+def number(lo=-1e30,hi=1e30):return {'type':'number','minimum':lo,'maximum':hi}
+VEC=array(number(-1e18,1e18),3,3)
+SCHEMAS['osg_flight']=obj({'bodies':array(obj({'gm':number(1.0,1e30),'r':VEC,'v':VEC},('gm',)),1,8),'vessel':obj({'r':VEC,'v':VEC},('r','v')),'seconds':number(0,3e7),'burn':obj({'dv_m_s':number(0,1e5),'mass_kg':number(1e-3,1e9),'thrust_n':number(1e-3,1e12),'exhaust_m_s':number(1,3e8),'direction':enum('prograde','against_body'),'body':sint(1,7),'nose_out_rad':number(-0.5,0.5)},('dv_m_s','mass_kg','thrust_n','exhaust_m_s','direction')),'watch':obj({'body':sint(1,7),'radius_m':number(0,1e10)},('body','radius_m')),'stop_past':{'type':'boolean'},'budget':BUDGET},('bodies','vessel','seconds'))
+DESCRIPTIONS['osg_flight']='Fly one vessel under the gravity of point masses (first body is the origin), with an optional engine burn first. Returns the end state, and for a watched body the closest pass and the orbit round it. Floating point Taylor integration with a hash receipt, not an exact proof.'
+
 def validate(schema,value):
     """Strict subset of JSON Schema used above; reject unknown types and fields."""
     if 'oneOf' in schema:
@@ -277,6 +284,7 @@ def validate(schema,value):
         req(type(value) is list and schema['minItems']<=len(value)<=schema['maxItems'],'Array length outside limit')
         for v in value:validate(schema['items'],v)
     elif t=='integer':integer(value,schema['minimum'],schema['maximum'])
+    elif t=='number':req(type(value) in (int,float) and math.isfinite(value) and schema.get('minimum',-1e30)<=value<=schema.get('maximum',1e30),'Number outside limit')
     elif t=='boolean':req(type(value) is bool,'Expected boolean')
     elif t=='string':
         req(type(value) is str,'Expected string')
@@ -401,6 +409,7 @@ class Service:
         reg=self.registry;context=a.get('context_refs',[]);previous={}
         if name=='osg_proof_task':return proof_tasks.task(a,b)
         if name=='osg_cert_check':return self.proof.cert_check(a,b)
+        if name=='osg_flight':return flight.run(a,b)
         if name=='osg_lean_graph':return self.proof.lean_graph(a,b)
         if name=='osg_proof_ledger':return self.proof.proof_ledger(a,b)
         if name=='osg_mathlib_find':
