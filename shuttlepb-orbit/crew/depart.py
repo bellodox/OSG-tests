@@ -4,6 +4,7 @@
 
 Each flight starts at the same place in a 250 km circular orbit. Before each of the two burns the crew rehearses it:
 it chooses values, OSG Compute flies them forward from the ship's state at that moment, and the result is scored.
+Both burns are rehearsed before leaving the Earth: a departure counts only if the crew also finds a braking burn for it.
 Values are never copied from an old flight without a rehearsal, because the Moon has moved since. The values that
 reach the goal in rehearsal are flown. Departure: when to burn (`lead`, degrees the Moon is ahead) and how hard
 (`dv`). Braking: how long before the closest pass (`lead_s`) and how hard (`dv`). The orbit is read from the ship's
@@ -87,6 +88,13 @@ def orbit_error(low_km, peak_km, ecc, left_over, limits=ORBIT_KM):
     if ecc >= 1:
         return 1e6 + left_over
     return min(9e5, max(0.0, limits[0] - low_km) + max(0.0, peak_km - limits[1]))
+
+
+def too_fast(height_m, speed):
+    """Speed at the closest pass beyond what the hardest braking can take off and still reach the goal's orbit."""
+    low, peak = (moon.MOON_RADIUS + 1000 * k for k in REHEARSED_ORBIT_KM)
+    r = moon.MOON_RADIUS + min(peak - moon.MOON_RADIUS, max(low - moon.MOON_RADIUS, height_m))
+    return max(0.0, speed - PHASES["braking"]["high"][1] - math.sqrt(2 * moon.GM_MOON * peak / (r * (r + peak))))
 
 
 def left_over_speed(distance_m, speed):
@@ -200,8 +208,9 @@ def main():
             v.append(float(pick(f"{task}\nWhich value for {k}?", options)))
         return v, "laya"
 
-    def rehearse_departure(obs):
-        """Values -> what the forecast gives for them, from the ship's present state."""
+    def rehearse_departure(obs, found):
+        """Values -> what the forecast gives for them, from the ship's present state. `found` gets the braking burn
+        rehearsed for a departure that counts."""
         now, call = lead(obs), crew.compute.call
         at = moon.ahead(call, moon.state_of(obs))
 
@@ -212,50 +221,67 @@ def main():
             before = at(wait)
             after = moon.burn(call, before, v[1], obs["fuel_kg"])
             best = moon.coast(call, after, 6 * 86400.0, stop_past_moon=True)[1]
-            miss = best["height_m"] / 1000
-            score = abs(miss - AIM_KM)
-            return score, score <= REHEARSED_PASS_KM, f"passes {miss:.0f} km from the Moon's surface", obs["t"] + wait
+            miss, fast = best["height_m"] / 1000, too_fast(best["height_m"], best["speed_m_s"])
+            score, start = abs(miss - AIM_KM) + fast, obs["t"] + wait
+            text = f"passes {miss:.0f} km from the Moon's surface"
+            if fast:
+                return score, False, text + f", {fast:.0f} m/s too fast for any braking", start
+            if abs(miss - AIM_KM) > REHEARSED_PASS_KM:
+                return score, False, text, start
+            # this departure would do: now rehearse the braking that follows it
+            seconds = moon.burn_seconds(v[1], obs["fuel_kg"])
+            fuel = obs["fuel_kg"] - moon.MAIN_N / moon.EXHAUST_M_S * seconds
+            braking = plan("braking", rehearse_braking(after, start + seconds, fuel),
+                           found.get("braking") or worked.get("braking"), ahead=True)
+            if not braking:
+                return score + 200.0, False, text + ", no braking found", start
+            found["braking"] = [braking[k] for k in PHASES["braking"]["keys"]]
+            return score, True, text, start
         return run
 
-    def rehearse_braking(obs):
-        state, call = moon.state_of(obs), crew.compute.call
+    def rehearse_braking(state, t, fuel):
+        """The same for the braking burn, from a state of the ship at time t: flown now, or forecast."""
+        call = crew.compute.call
         closest = moon.coast(call, state, 3 * 86400.0, stop_past_moon=True)[1]["in_s"]
         at = moon.ahead(call, state)
 
         def run(v):
             wait = closest - v[0]
             if wait < 200:
-                return 2e6 + v[0], False, "too early to get ready", obs["t"]
+                return 2e6 + v[0], False, "too early to get ready", t
             before = at(wait)
-            after = moon.burn(call, before, v[1], obs["fuel_kg"], against_moon=True)
+            after = moon.burn(call, before, v[1], fuel, against_moon=True)
             low, peak, ecc = moon.orbit(after)
             speed = math.dist(after[3:6], after[9:12])
             score = orbit_error(low / 1000, (peak or 0) / 1000, ecc,
                                 left_over_speed(math.dist(after[0:3], after[6:9]), speed), REHEARSED_ORBIT_KM)
             text = f"orbit {low / 1000:.0f} by {peak / 1000:.0f} km" if ecc < 1 else (
                 f"flies past, {score - 1e6:.0f} m/s too fast to stay")
-            return score, score == 0, text, obs["t"] + wait
+            return score, score == 0, text, t + wait
         return run
 
-    def plan(phase, obs):
-        """The crew rehearses until a burn reaches the goal. Returns it with the time to start it, or None."""
+    def plan(phase, run, first=None, ahead=False):
+        """The crew rehearses until a burn reaches the goal, beginning with the values `first` if there are any.
+        Returns the burn with the time to start it, or None. With `ahead` the burn is only a rehearsal for later:
+        none found within the limit gives None."""
         keys = PHASES[phase]["keys"]
-        run = rehearse_departure(obs) if phase == "departure" else rehearse_braking(obs)
         tried, best, repeat, scale, dry, counts = set(), None, None, 1.0, 0, {}
         began, last, chosen = time.time(), "", {"granite": 0, "laya": 0, "reflex": 0}
         count = 0
         while time.time() < deadline:
             count += 1
             if count > LIMIT[phase]:
+                if ahead:
+                    return None
                 if phase == "braking":                          # the Moon will not wait: fly the best found
                     v, start, last = best[1], best[2], best[3]
                     who = "reflex"
                     break
                 best, repeat, scale, dry, count = None, None, 1.0, 0, 0     # departure: begin again
-                worked.pop(phase, None)
+                first = None
             change = size = ""
-            if best is None and phase in worked:
-                v, who = worked[phase], "reflex"                # start from what worked last
+            if best is None and first:
+                v, who = first, "reflex"                        # start from what worked last
             elif best is None or dry >= STUCK:
                 why = "Nothing has been tried yet." if best is None else (
                     f"{STUCK} rehearsals brought no gain. Best: {best[3]}, with "
@@ -297,7 +323,7 @@ def main():
         else:
             return None
         made = {keys[0]: v[0], keys[1]: v[1], "by": who, "start_t": start, "rehearsed": last}
-        crew.note("pilot", "rehearsals", json.dumps({"burn": phase, **made, "chosen": chosen, "run": a.run,
+        crew.note("pilot", "rehearsals", json.dumps({"burn": phase, **made, "ahead": ahead, "chosen": chosen, "run": a.run,
                                                      "seconds": round(time.time() - began, 1), "helped": {phase: counts}}))
         return made
 
@@ -381,7 +407,8 @@ def main():
                     continue
             else:
                 if brake is None:
-                    brake = plan("braking", obs)
+                    brake = plan("braking", rehearse_braking(moon.state_of(obs), obs["t"], obs["fuel_kg"]),
+                                 depart.get("braking") or worked.get("braking"))
                     heard = time.time()
                     if brake is None:
                         break                                   # time is up
@@ -406,10 +433,12 @@ def main():
         elif phase == "restoring":
             if obs["attempt"] != asked:
                 phase, flight = "waiting", obs["attempt"]
-                depart = plan("departure", obs)
+                found = {}
+                depart = plan("departure", rehearse_departure(obs, found), worked.get("departure"))
                 heard = time.time()
                 if depart is None:
                     break                                       # time is up
+                depart.update(found)
             else:
                 send(command(seen, 0.2))
         if phase == "waiting":
