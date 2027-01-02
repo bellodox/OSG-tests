@@ -83,8 +83,9 @@ def main():
              "best_in_a_row": 0, "rehearsals": 0, "memory": 0, "granite": 0, "laya": 0, "reflex": 0, "trainings": 0, "flight_times": []}
     helped = {k: {} for k in KINDS}                     # change -> [rehearsed, better], from all runs
     for r in memory.recall("rehearsals", 10 ** 6):
-        for name, (tried_n, better_n) in r.get("helped", {}).items():
-            c = helped[r["burn"]].setdefault(name, [0, 0])
+        counts = r.get("helped", {})                    # the first runs put them under the burn's name
+        for name, (tried_n, better_n) in counts.get(r["burn"], counts).items():
+            c = helped.setdefault(r["burn"], {}).setdefault(name, [0, 0])
             c[0], c[1] = c[0] + tried_n, c[1] + better_n
     stats["learned_only"] = learned                     # with this, runs on old and empty memory can be set side by side
     stats["memory_at_start"] = {"flown_burns": sum(len(memory.recall(k + "_flown", 10 ** 6)) for k in KINDS),
