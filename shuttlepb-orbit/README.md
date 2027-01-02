@@ -31,7 +31,8 @@ keeps the controls where they were set. Time acceleration is refused with an eng
 ## The flight plan (`crew/planning.py`)
 The flight manual opens with a short briefing for this ship (take-off on the hover engine, then to orbit and to the Moon). Granite gets it with every planning and advice call.
 Granite thinks in every planning, advice and lesson call (up to 2048 thinking tokens, several minutes each on the runner; the
-simulator is paused for up to an hour). A flight with no progress for 5 minutes, on the pad too, asks Granite by itself.
+simulator is paused for up to an hour). A flight with no progress for 5 minutes, on the pad too, asks Granite by itself. Granite rethinks the plan after every third
+failed flight. "records of run <id>" in the trigger file starts a run with what that run stored.
 
 Before the first flight Granite reads what OSG holds (manuals, documents, lessons), writes steps (controls to hold and
 the instrument reading that ends each), and improves them one change at a time. Every change is rehearsed with OSG

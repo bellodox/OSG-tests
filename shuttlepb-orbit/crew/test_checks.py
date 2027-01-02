@@ -158,5 +158,16 @@ for label, since, want in (("a crew that just asked cannot ask again", 10, False
     me.stuck = lambda: pilot.Pilot.stuck(me)
     check(label, pilot.Pilot.may_ask(me, "pad") is want)
 
+from contextlib import nullcontext
+revised = []
+me = SimpleNamespace(failures=[], planner=SimpleNamespace(steps=[1], revise=revised.append), paused=nullcontext,
+                     llm=lambda *a: "", stats={"granite": 0, "flights": 0})
+down = {"alt_m": 0.0, "vspeed": 0.0, "veast": 0.0, "ap_km": 0.0, "pe_km": -6000.0, "fuel_kg": 750.0}
+pilot.predict.level_speed, level = (lambda o: 0.0), pilot.predict.level_speed
+for _ in range(7):
+    pilot.Pilot.after_failure(me, {"at": 0, "trace": []}, "stopped_on_ground", [], down)
+pilot.predict.level_speed = level
+check("Granite rethinks after every third failed flight", len(revised) == 2 and len(me.failures) == 1, len(revised))
+
 print(f"{len(failures)} failed")
 sys.exit(1 if failures else 0)

@@ -256,6 +256,7 @@ if FAR:                                            # the same pilot, the other g
         return far.instruments(o, name_of(setting_of(o)))
 
 
+RETHINK_EVERY = 3    # failed flights before Granite rethinks the plan: each rethink costs about 20 minutes
 STUCK_S = 300             # seconds of real time without progress after which she may ask the commander again
 
 
@@ -298,6 +299,7 @@ class Pilot(Crew):
         (self.sim.io / "hold").unlink(missing_ok=True)       # never start held by an earlier run
         self.advice, self.asked, self.consult_due, self.pad = None, {}, False, None
         self.repeats, self.last_end, self.held_s = 0, None, 0.0
+        self.failures = []                                   # failed flights Granite has not rethought yet
         self.home, self.going_home, self.at_home = None, False, False
         self.stats.update(granite=0, consults=0, advice_taken=0, advice_refused=0)
 
@@ -1034,12 +1036,19 @@ class Pilot(Crew):
             self.log({"radio_error": repr(e)[:200]})
 
     def after_failure(self, f, why, steps, last):
-        """After a failed flight, with the clock stopped: Granite revises the plan and says what to remember."""
+        """After several failed flights, with the clock stopped: Granite revises the plan and says what to remember.
+        A crew with no plan yet gets one at once."""
         flown = ", ".join(f"{s['name']} at {s['state']['alt_m'] / 1000:.0f} km" for s in steps[-10:])
         report = (f"flight ended '{why}' after reaching plan step {f['at'] + 1}. {'; '.join(f['trace'][-10:])}. Last "
                   f"settings: {flown}. At the end height {last['alt_m'] / 1000:.0f} km, climb {last['vspeed']:.0f}, level "
                   f"speed {predict.level_speed(last):.0f}, peak {last['ap_km']:.0f} km, low side {last['pe_km']:.0f} km, "
                   f"fuel {last['fuel_kg']:.0f} kg.")
+        self.failures.append(report)
+        if self.planner.steps and len(self.failures) < RETHINK_EVERY:
+            return
+        if len(self.failures) > 1:
+            report = f"{len(self.failures)} flights failed, latest first: " + " | ".join(reversed(self.failures))
+        self.failures = []
         with self.paused():
             self.planner.revise(report)
             try:

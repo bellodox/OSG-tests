@@ -64,6 +64,14 @@ jobs:
           $data = "shuttlepb-orbit/data"
           if ((Get-Content shuttlepb-orbit/trigger -Raw) -match 'empty records') { $data = "shuttlepb-orbit/results/run-$env:GITHUB_RUN_ID/data" }
           New-Item -ItemType Directory -Force $data | Out-Null
+          # "records of run <id>": start with what that run stored, in a copy of this run's own
+          if ((Get-Content shuttlepb-orbit/trigger -Raw) -match 'records of run (\d+)') {
+            $from = "shuttlepb-orbit/results/run-$($Matches[1])/data"
+            if (-not (Test-Path $from)) { throw "no stored records at $from" }
+            $data = "shuttlepb-orbit/results/run-$env:GITHUB_RUN_ID/data"
+            New-Item -ItemType Directory -Force $data | Out-Null
+            Copy-Item "$from/*" $data -Recurse -Force
+          }
           "DATA=$data" >> $env:GITHUB_ENV
           # "moon" in the trigger file: the flight to the Moon only; "both parts": orbit first, then the Moon
           $goal = if ((Get-Content shuttlepb-orbit/trigger -Raw) -match '\bmoon\b') { "moon-orbit" } else { "earth-orbit" }
