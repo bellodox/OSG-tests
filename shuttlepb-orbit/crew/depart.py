@@ -590,6 +590,7 @@ def main():
                 return command(sim.seq, 0.2)
             flight["attempt"], flight["phase"] = obs["attempt"], "free"
             flight["began"] = (flight["began"][0], obs["t"])
+            flight["last"] = obs                             # so a restart straight away has this flight's instruments
         if flight["phase"] == "holding":
             if obs["t"] < flight["until"] - 1:
                 return command(sim.seq, min(600.0, flight["until"] - obs["t"]), mode=0, warp=100)
