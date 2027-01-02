@@ -120,7 +120,9 @@ def main():
               {"role": "user", "content": "Reply OK."}], "max_tokens": 4, "cache_prompt": True}, 900)
 
     def flown(kind):
-        return [g for g in memory.recall(kind + "_flown", 10 ** 6) if isinstance(g, dict) and "direction" in g]
+        first = KINDS[kind].get("first_direction")          # the first runs recorded none: it was fixed by the code
+        return [{"direction": first, **g} for g in memory.recall(kind + "_flown", 10 ** 6)
+                if isinstance(g, dict) and (first or "direction" in g)]
 
     def burn_of(g, kind):
         return (g["direction"], g[KINDS[kind]["x"]], g["dv"])

@@ -1,5 +1,5 @@
 {
- "version": 5,
+ "version": 6,
  "facts": {"gm_earth": 398600441800000.0, "gm_moon": 4904000000000.0, "gm_sun": 1.32712440018e20,
    "earth_radius_m": 6371010.0, "moon_radius_m": 1738000.0, "empty_kg": 500.0, "exhaust_m_s": 50000.0,
    "thrust_n": 30000.0, "nose_out_rad": 0.0039, "capture_peak_m": 950000.0,
@@ -16,13 +16,13 @@
    {"why": "hit the Moon", "when": {"tgt_alt_km": [-1e12, 0]}},
    {"why": "never came near the Moon", "when": {"days_gone": [8, 1e12], "tgt_ecc": [1, 1e12]}}],
  "kinds": {
-   "departure": {"start": "angle", "judge": "pass", "then": "braking", "leaves": true, "x": "lead", "unit": [16, 80], "low": [0, 0], "high": [360, 6000],
+   "departure": {"first_direction": "prograde", "start": "angle", "judge": "pass", "then": "braking", "leaves": true, "x": "lead", "unit": [16, 80], "low": [0, 0], "high": [360, 6000],
      "when": {"alt_km": [0, 2000], "ecc": [0, 0.1], "moon_orbit": [0, 0]},
      "means": "x = degrees the Moon is ahead of the ship when the burn starts; dv in m/s"},
    "correction": {"start": "after_lead", "judge": "pass", "x": "wait_s", "unit": [3600, 10], "low": [0, 0], "high": [86400, 2000],
      "when": {"ecc": [0.1, 1e9], "tgt_dist_km": [30000, 1e9], "moon_orbit": [0, 0]},
      "means": "x = extra seconds of waiting before the burn starts; dv in m/s"},
-   "braking": {"start": "before_pass", "judge": "orbit", "about_target": true, "late_ok": true, "x": "lead_s", "unit": [120, 100], "low": [0, 0], "high": [3000, 10000],
+   "braking": {"first_direction": "against_moon", "start": "before_pass", "judge": "orbit", "about_target": true, "late_ok": true, "x": "lead_s", "unit": [120, 100], "low": [0, 0], "high": [3000, 10000],
      "when": {"tgt_dist_km": [0, 60000], "moon_orbit": [0, 0]},
      "means": "x = seconds before the closest pass of the Moon when the burn starts; dv in m/s"},
    "trim": {"start": "after_lead", "judge": "orbit", "about_target": true, "x": "wait_s", "unit": [600, 30], "low": [0, 0], "high": [40000, 3000],
