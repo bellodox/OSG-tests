@@ -63,7 +63,7 @@ before = [o for o in log if o["attempt"] == 1]
 span = before[-1]["t"] - before[0]["t"]
 probe = moon.state_of(before[0])
 probe[0:6] = [4.0e7, 0, 0, 0, 3157.0, 0]      # the ship stands on the pad: a far orbit stands in for it
-end, _best = moon.coast(exact, probe, span)
+end = moon.state_from(moon.forecast(exact, probe, wait_s=span)["after"])
 miss = math.dist(end[6:9], before[-1]["tgt_r"]) / 1000.0
 print(f"Moon forecast over {span:.0f} simulated s: {miss:.2f} km from the simulator's Moon")
 
@@ -93,7 +93,7 @@ def fly(seconds, **k):
 
 o = dict(last, seq=seen)
 attempt = o["attempt"]
-(io / "restore.txt").write_text(depart.restore_line(o, 130))
+(io / "restore.txt").write_text(depart.restore_line(o, 130, lambda v: moon.mission(exact, "place", values=v)))
 for _ in range(20):
     o = fly(0.2)
     if o["attempt"] != attempt:
@@ -109,7 +109,7 @@ gained = [o["v"][i] - v0[i] for i in range(3)]
 normal_sign = sum(a * b for a, b in zip(across, gained)) / (math.hypot(*across) * math.hypot(*gained))
 print(f"normal autopilot burn against r x v: cosine {normal_sign:+.3f}")
 o = fly(600, warp=10)
-o = fly(moon.burn(exact, moon.state_of(o), 3100, o["fuel_kg"])[1]["seconds"], main=1)
+o = fly(moon.forecast(exact, moon.state_of(o), burn=moon.push(3100, o["fuel_kg"], "prograde"))["burn_s"], main=1)
 burnt = o
 print(json.dumps(burnt))
 o = fly(1.5, mode=0)                                  # leave the ship turning, then accelerate time at once
@@ -119,7 +119,7 @@ goal_t, worst = burnt["t"] + 3 * 86400, burnt["tgt_alt_km"]
 while o["t"] < goal_t - 1 and o["attempt"] == burnt["attempt"]:
     o = fly(min(3600, goal_t - o["t"]), mode=0, warp=1000)
 print(json.dumps(o))
-end, best = moon.coast(exact, moon.state_of(burnt), o["t"] - burnt["t"])
+end = moon.state_from(moon.forecast(exact, moon.state_of(burnt), wait_s=o["t"] - burnt["t"])["after"])
 drift = math.dist(end[0:3], o["r"]) / 1000.0
 print(f"long coast: {(o['t'] - burnt['t']) / 3600:.1f} h; ship {drift:.0f} km from the forecast, "
       f"Moon {math.dist(end[6:9], o['tgt_r']) / 1000.0:.1f} km")

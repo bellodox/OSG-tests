@@ -97,6 +97,7 @@ class Memory:
         lines = Lines(["node", str(HERE / "osg_bridge.mjs"), multi, str(Path(data) / "multi")])
         print("OSG notes carried in:", lines.read()["notes"], flush=True)
         self.store, self.run = Store(lines, record), run
+        self.inbox, self.inbox_lock = {}, threading.Lock()
 
     def ask(self, obj):
         return self.store.ask(obj)
@@ -119,6 +120,25 @@ class Memory:
             except ValueError:
                 out.append(note["text"])
         return out
+
+    # ---- the crew's radio, over Multi's agent messaging ----
+    def say(self, sender, verb, fields, answers=()):
+        """A message in the sender's name; answers: the messages it replies to. Returns it, to be answered."""
+        r = self.ask({"op": "say", "run": self.run, "from": sender, "verb": verb, "fields": [str(f) for f in fields],
+                      "answers": list(answers)})
+        if not r["ok"]:
+            raise RuntimeError(f"OSG radio: {r['error']}")
+        return {"elementId": r["elementId"], "version": r["version"]}
+
+    def hear(self, reader, *verbs):
+        """The messages of these kinds that reached this system and it has not taken yet, oldest first."""
+        with self.inbox_lock:
+            r = self.ask({"op": "hear", "run": self.run, "as": reader})
+            if not r["ok"]:
+                raise RuntimeError(f"OSG radio: {r['error']}")
+            pool = self.inbox.get(reader, []) + r["items"]
+            self.inbox[reader] = [m for m in pool if m["verb"] not in verbs][-100:]
+            return [m for m in pool if m["verb"] in verbs]
 
     def graph(self, nodes):
         r = self.ask({"op": "graph", "nodes": nodes})

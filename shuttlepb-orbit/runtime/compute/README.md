@@ -1,5 +1,7 @@
 # OSG Compute Tools v0.4.0 — family computation engine
 
+**Compute.20:** `osg_mission` also does the crew's other sums: `place`, `period`, `features`, `mean`; `forecast` returns the distance to the target.
+
 **Compute.19:** `osg_mission` on top of `osg_flight` (Compute.18): score values against goal bands, forecast with an optional burn, rehearse one burn, list the untried changes to a burn or an even spread. Floating point, not an exact proof.
 
 **Compute.15:** [publication recovery and independent verification](../../docs/COMPUTE15.md).

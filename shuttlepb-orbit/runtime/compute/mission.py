@@ -1,6 +1,7 @@
 # Copyright 2026 Vlad Bellomorski
 # SPDX-License-Identifier: Apache-2.0
-"""Mission calculations on top of flight.py (Compute.19): score against goal bands, forecast, rehearsal of one burn.
+"""Mission calculations on top of flight.py (Compute.19): score against goal bands, forecast, rehearsal of one burn; Compute.20: the crew's
+other sums (similarity features, orbit period, placing the ship, averages).
 
 A `system` is what osg_flight takes: the bodies (the first is the origin, the second the target), the vessel and the
 watch. Floating point, as flight.py is; not an exact proof."""
@@ -108,7 +109,7 @@ def forecast(a, b):
         burn = _burn(system, a['burn'], a.get('about_target', False) or _near(system, a.get('near_m', 0.0)))
     after, now = _fly(system, 0.0, b, burn)
     best = _fly(after, a.get('horizon_s', 0.0), b, stop_past=True)[1]['closest']
-    return {'pass_km': best['height_m'] / 1000, 'pass_in_s': best['in_s'], 'speed_m_s': best['speed_m_s'],
+    return {'tgt_dist_km': math.dist(after['vessel']['r'], after['bodies'][1]['r']) / 1000, 'pass_km': best['height_m'] / 1000, 'pass_in_s': best['in_s'], 'speed_m_s': best['speed_m_s'],
             'capture_m_s': best.get('capture_dv_m_s', 0.0), 'angle_deg': now['angle_deg'], 'period_s': now['period_s'],
             'orbit': now['orbit'], 'after': after, **({'burn_s': now['burn_s'], 'mass_kg': now['mass_kg']} if burn else {})}
 
@@ -149,11 +150,60 @@ def spread(a):
     return {'burns': fresh[len(a['tried']) % 7::7][:8] or fresh[:8]}
 
 
+def _unit(a):
+    n = math.sqrt(sum(x * x for x in a))
+    return [x / n for x in a]
+
+
+def _cross(a, b):
+    return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+
+
+def place(v):
+    """A circular orbit round the origin in the target's orbital plane, the target `ahead_deg` degrees ahead."""
+    n, x = _unit(_cross(v['tgt_r'], v['tgt_v'])), _unit(v['tgt_r'])
+    y, a = _cross(n, x), math.radians(-v['ahead_deg'])
+    out = [math.cos(a) * x[i] + math.sin(a) * y[i] for i in range(3)]
+    speed, forward = math.sqrt(v['gm'] / v['radius_m']), _cross(n, out)
+    return {'r': [v['radius_m'] * c for c in out], 'v': [speed * c for c in forward]}
+
+
+def period(v):
+    """One revolution of an orbit with the given low and high side above a body."""
+    axis = v['radius_m'] + 500.0 * (v['pe_km'] + v['ap_km'])
+    return {'period_s': 2 * math.pi * math.sqrt(axis ** 3 / v['gm'])}
+
+
+def features(v):
+    """The numbers similar cases are found by, as parts of their scales."""
+    f, s = v['state'], v['scales']
+    if v['of'] == 'angle':                                   # a burn chosen by where the target is
+        out = [f['distance_m'] / s['distance_m'], f['angle_deg'] / 360, f['fuel_kg'] / s['fuel_kg']]
+    elif v['of'] == 'pass':                                  # a burn chosen by the pass ahead
+        out = [max(0.0, f['pass_km'] * 1000) / s['pass_height_m'], f['speed_m_s'] / s['pass_speed_m_s'],
+               f['fuel_kg'] / s['fuel_kg']]
+    else:                                                    # a choice of action
+        out = [round(min(1.0, max(0.0, x)), 4) for x in (
+            f['tgt_dist_km'] * 1000 / s['distance_m'], f['ecc'], math.log10(1 + max(0.0, f['pass_km'])) / 6,
+            f['capture_m_s'] / s['pass_speed_m_s'], f['fuel_kg'] / s['fuel_kg'], f['moon_orbit'])]
+    return {'features': out}
+
+
+def mean(v):
+    return {'mean': {name: sum(g) / len(g) for name, g in v['groups'].items() if g}}
+
+
+SUMS = {'place': place, 'period': period, 'features': features, 'mean': mean}
+
+
 def run(a, b):
     op = a['op']
     if op == 'score':
         req('values' in a and ('bands' in a or 'rules' in a), 'score needs values and bands or rules')
         out = {'error': error(a['values'], a['bands'])} if 'bands' in a else {'score': state_score(a['values'], a['rules'])}
+    elif op in SUMS:
+        req('values' in a, f'{op} needs values')
+        out = SUMS[op](a['values'])
     elif op in ('moves', 'spread'):
         need = ('modes', 'low', 'high', 'tried') + (('best', 'scale', 'moves', 'sizes', 'unit', 'wrap') if op == 'moves' else ('points',))
         req(all(k in a for k in need), f'{op} needs {", ".join(need)}')

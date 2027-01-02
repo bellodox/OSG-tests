@@ -51,7 +51,7 @@ def serve(service):
             if type(v) is not str or type(client) is not dict or type(params.get('capabilities')) is not dict:
                 error(id,-32602,'Missing initialization parameters');continue
             version=v if v in SUPPORTED else SUPPORTED[0];phase='negotiated'
-            result(id,{'protocolVersion':version,'capabilities':{'tools':{'listChanged':False}},'serverInfo':{'name':'osg-compute','version':'0.4.0-compute.19'},'instructions':'Bounded exact mathematics and numerical computational families. Prefer verified capabilities; circuit outputs are numeric, not exact. Local publication is explicit and requires expected_head. No OSG Cloud writes.'});continue
+            result(id,{'protocolVersion':version,'capabilities':{'tools':{'listChanged':False}},'serverInfo':{'name':'osg-compute','version':'0.4.0-compute.20'},'instructions':'Bounded exact mathematics and numerical computational families. Prefer verified capabilities; circuit outputs are numeric, not exact. Local publication is explicit and requires expected_head. No OSG Cloud writes.'});continue
         if phase!='ready':error(id,-32002,'Initialize and send notifications/initialized first');continue
         if method=='tools/list':
             if params.get('cursor') is not None:error(id,-32602,'No additional tool page');continue

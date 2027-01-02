@@ -128,7 +128,7 @@ def tools():
           "of earlier flights, found by words, meaning and links.", {"question": TEXT}, ("question",)),
     _tool("osg_multi", "Any other OSG Multi operation: context {query, tokens}; recent {run, attempt, n} and range "
           "{run, attempt, from, n} flight samples; events {n}; streams {} lists the stored flights; similar "
-          "{state, n, least} past situations.", {"op": TEXT, "args": {"type": "object"}}, ("op",)),
+          "{state, n, least} past situations; replay {n} the crew's radio messages, earlier runs too.", {"op": TEXT, "args": {"type": "object"}}, ("op",)),
     _tool("remember", "Write a finding of yours into OSG Multi, for later flights and other setups: what you found, when "
           "it holds and how you know. It is stored as your hypothesis; memory_graph finds it.",
           {"topic": TEXT, "finding": TEXT}, ("topic", "finding")),
@@ -159,7 +159,7 @@ class System2:
         if name == "memory_graph":
             return self.memory.graphrag(args["question"], 700)
         if name == "osg_multi":
-            if args["op"] not in ("context", "recent", "range", "events", "streams", "similar"):
+            if args["op"] not in ("context", "recent", "range", "events", "streams", "similar", "replay"):
                 return {"error": "unknown operation"}
             return self.memory.ask({**(args.get("args") or {}), "op": args["op"]})
         if name == "remember":

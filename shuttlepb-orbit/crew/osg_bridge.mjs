@@ -12,6 +12,7 @@ const load = (p) => import(pathToFileURL(join(multi, 'dist', p)).href);
 const { openStore } = await load('storage-lance/src/index.js');
 const { openAssets } = await load('storage-lance/src/assets.js');
 const { WorldGraph } = await load('core/src/world.js');
+const { Channel } = await load('core/src/agentmsg.js');
 const { ParticipationGraph, remember, context, importRun, nearest, textDigest, commit, headView, buildIndex, encodeIndex, decodeIndex } = await load('core/src/index.js');
 const { loadEmbedder } = await load('cli/src/embedder.js');
 
@@ -90,6 +91,34 @@ function remembered(note) {
   });
 }
 notes.forEach(remembered);
+// The crew's radio: Multi's agent messaging. Each system sends in its own name; every message is kept.
+const RADIO = 'shuttlepb/radio', SYSTEMS = ['system0', 'system1', 'system2'];
+const VERBS = [       // every field is a symbol; the first is always the time it was sent (ms)
+  ['ask', 10, 'asks for a {1} burn ({2}). Moon {3} km away, coasting passes {4} km from it, braking there {5} m/s, fuel {6} kg. Best so far: {7} x {8} dv {9}'],
+  ['answer', 5, 'answers with {2}, x {3}, dv {4}'],
+  ['noanswer', 2, 'has no burn to offer'],
+  ['order', 6, 'orders a {1} burn: {2}, x {3}, dv {4}, start at {5} s'],
+  ['ack', 3, 'takes the {2} order'],
+  ['result', 6, 'flew the {2} burn; aim reached: {3} (1 yes, 0 no); {4} / {5} km'],
+  ['missed', 4, 'did not fly the {2} burn: found {3} s after its start']
+];
+let channels = null;
+const heard = {};
+async function radio(run) {
+  if (channels) return channels;
+  const options = (actor) => ({ actor, contextId: RADIO, codebookActor: 'crew', sessionId: run || 'crew' });
+  const book = new Channel(peers, options('crew'));
+  for (const [verb, n, template] of VERBS) await book.define(verb, Array(n).fill('s').join(','), template);
+  const made = {};
+  for (const actor of SYSTEMS) made[actor] = await new Channel(peers, options(actor)).open();
+  const now = await made.system0.receive(undefined, {});          // earlier runs' messages stay for replay
+  for (const actor of SYSTEMS) heard[actor] = { head: now.head, cursor: now.cursor };
+  channels = made;
+  return channels;
+}
+const message = (r) => ({ actor: r.actor, verb: r.verb, at: Number(r.fields[0]), fields: r.fields.slice(1), plain: r.plain,
+  elementId: r.elementId, version: r.version });
+
 const sequences = new Map();
 const decode = (r) => JSON.parse(new TextDecoder().decode(r.payload));
 
@@ -109,6 +138,22 @@ async function handle(m) {
       await reindex();
     }
     return { elementId: stored.elementId, version: stored.version };
+  }
+  if (m.op === 'say') {
+    const channel = (await radio(m.run))[m.from];
+    const [sent] = await channel.send([['m1', m.verb, Date.now(), ...m.fields].join('|')], m.answers || []);
+    return { elementId: sent.elementId, version: sent.version };
+  }
+  if (m.op === 'hear') {               // what the others have said since this system last listened
+    const channel = (await radio(m.run))[m.as], from = heard[m.as];
+    const got = await channel.receive(undefined, from.cursor, from.head);
+    heard[m.as] = { head: got.head, cursor: got.cursor };
+    return { items: got.records.filter((r) => r.actor !== m.as && r.known).map(message).sort((a, b) => a.at - b.at) };
+  }
+  if (m.op === 'replay') {             // the last messages of the crew, earlier runs included
+    const got = await (await radio(m.run)).system0.receive(undefined, {});
+    return { items: got.records.filter((r) => r.known).map(message).sort((a, b) => a.at - b.at).slice(-Math.min(100, m.n || 20))
+      .map(({ actor, at, plain }) => ({ actor, at, plain })) };
   }
   if (m.op === 'notes') {
     const pick = m.kind ? notes.filter((n) => n.kind === m.kind) : notes;
