@@ -113,11 +113,51 @@ def forecast(a, b):
             'orbit': now['orbit'], **({'burn_s': now['burn_s'], 'mass_kg': now['mass_kg']} if burn else {})}
 
 
+def _spot(v):
+    return (v[0], round(v[1], 4), round(v[2], 4))
+
+
+def moves(a):
+    """The untried changes to the best burn [direction, x, dv]: finer, then wider, until two kinds of change are open."""
+    best, scale, tried = a['best'], a['scale'], {_spot(v) for v in a['tried']}
+    for _ in range(12):                                      # once through every fineness, never for ever
+        open_ = {}
+        for name, move in a['moves'].items():
+            sizes = {}
+            for size, factor in a['sizes'].items():
+                x, dv = (best[i + 1] + move[i] * a['unit'][i] * factor * scale for i in (0, 1))
+                v = (best[0], x % 360 if a['wrap'] else x, dv)
+                if all(a['low'][i] <= v[i + 1] <= a['high'][i] for i in (0, 1)) and _spot(v) not in tried:
+                    sizes[size] = v
+            if sizes:
+                open_[name] = sizes
+        for way in a['modes']:
+            if way != best[0] and _spot((way, best[1], best[2])) not in tried:
+                open_['point ' + way] = {'same': (way, best[1], best[2])}
+        if len(open_) >= 2:
+            break
+        scale = scale / 3 if scale > 1e-3 else 3.0
+    return {'open': open_}
+
+
+def spread(a):
+    """Up to eight untried burns spread evenly over every direction and the whole range of x and dv."""
+    tried, n = {_spot(v) for v in a['tried']}, a['points']
+    grid = [(way, *(a['low'][m] + (a['high'][m] - a['low'][m]) * i / (n + 1) for m, i in enumerate((i, j))))
+            for way in a['modes'] for i in range(1, n + 1) for j in range(1, n + 1)]
+    fresh = [v for v in grid if _spot(v) not in tried]
+    return {'burns': fresh[len(a['tried']) % 7::7][:8] or fresh[:8]}
+
+
 def run(a, b):
     op = a['op']
     if op == 'score':
         req('values' in a and ('bands' in a or 'rules' in a), 'score needs values and bands or rules')
         out = {'error': error(a['values'], a['bands'])} if 'bands' in a else {'score': state_score(a['values'], a['rules'])}
+    elif op in ('moves', 'spread'):
+        need = ('modes', 'low', 'high', 'tried') + (('best', 'scale', 'moves', 'sizes', 'unit', 'wrap') if op == 'moves' else ('points',))
+        req(all(k in a for k in need), f'{op} needs {", ".join(need)}')
+        out = moves(a) if op == 'moves' else spread(a)
     else:
         req('system' in a, f'{op} needs system')
         out = rehearse(a, b) if op == 'rehearse' else forecast(a, b)

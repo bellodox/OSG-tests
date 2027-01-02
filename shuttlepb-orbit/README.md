@@ -220,8 +220,8 @@ the low side over 50 km and the peak under 1000 km, still there one revolution l
 | System 1 | Laya: sees the instruments, what coasting leads to and what OSG holds, and chooses the action (coast, departure, correction, braking, trim). It learns from what each choice gained (no change teaches nothing), after every flight, and a successful flight credits the choices on the way. A flight cut off by the end of the run is saved as unfinished, and what failed in the same situation is not tried again. Then it searches the burn. A remembered burn that reaches the goal goes to System 0 at once (only the time to turn the ship); otherwise near misses from the most alike situations, then small changes, with 15 minutes to think |
 | System 2 | Granite: only when nothing is known, the search brings no gain, or System 1 asks. It saves nothing itself: no memory write, no OSG Compute publication |
 
-**What OSG does:** OSG Compute (`osg_mission`, Compute.19) rehearses each burn (start time, burn, result), forecasts
-and scores. OSG Multi holds the rules, including how each kind of burn is started and judged and how a flight can end
+**What OSG does:** OSG Compute (`osg_mission`, Compute.19) rehearses each burn (start time, burn, result), forecasts,
+scores and lists the next burns to try. OSG Multi holds the rules, including how each kind of burn is started and judged and how a flight can end
 in failure. System 1 reads the lessons GraphRAG finds. The harness keeps the search, the flight steps and the commands
 to the ship.
 

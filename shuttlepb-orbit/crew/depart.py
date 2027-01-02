@@ -264,24 +264,10 @@ def main():
     def proposals(kind, best, last, tried, repeat, scale, may_ask, found, seen):
         """System 1: the next burns to rehearse, from the moves OSG holds. Returns [(burn, by, change, size, asked)]."""
         k, batch = KINDS[kind], []
-        for _ in range(12):                                     # once through every fineness, never for ever
-            open_ = {}
-            for name, move in R["moves"].items():
-                sizes = {}
-                for size, factor in R["sizes"].items():
-                    x, dv = (best[i + 1] + move[i] * k["unit"][i] * factor * scale for i in (0, 1))
-                    x = x % 360 if k["start"] == "angle" else x
-                    v = (best[0], x, dv)
-                    if all(k["low"][i] <= v[i + 1] <= k["high"][i] for i in (0, 1)) and spot(v) not in tried:
-                        sizes[size] = v
-                if sizes:
-                    open_[name] = sizes
-            for d in moon.MODES:
-                if d != best[0] and spot((d, best[1], best[2])) not in tried:
-                    open_["point " + d] = {"same": (d, best[1], best[2])}
-            if len(open_) >= 2:
-                break
-            scale = scale / 3 if scale > 1e-3 else 3.0          # all tried nearby: finer, then wider
+        hit = [list(v) for v in tried if v[0] == best[0] or v[1:] == spot(best)[1:]]   # all a change of this burn could repeat
+        open_ = moon.mission(compute, "moves", best=list(best), scale=scale, moves=R["moves"], sizes=R["sizes"],
+                             unit=k["unit"], low=k["low"], high=k["high"], wrap=k["start"] == "angle",
+                             modes=list(moon.MODES), tried=hit)["open"]
         if repeat and repeat[1] in open_.get(repeat[0], {}):
             batch.append((open_[repeat[0]].pop(repeat[1]), "reflex", repeat[0], repeat[1], None))
             if not open_[repeat[0]]:
@@ -308,11 +294,8 @@ def main():
     def spread(kind, tried, seen):
         """Nothing is known and the commander gave nothing: System 1 picks from evenly spread burns."""
         k = KINDS[kind]
-        n = R["spread_points"]
-        grid = [(d, *(k["low"][m] + (k["high"][m] - k["low"][m]) * i / (n + 1) for m, i in enumerate((i, j))))
-                for d in moon.MODES for i in range(1, n + 1) for j in range(1, n + 1)]
-        fresh = [v for v in grid if spot(v) not in tried]
-        sample = fresh[len(tried) % 7::7][:8] or fresh[:8]
+        sample = moon.mission(compute, "spread", modes=list(moon.MODES), low=k["low"], high=k["high"],
+                              points=R["spread_points"], tried=[list(v) for v in tried])["burns"]
         if not sample:                                          # the whole spread is known to fail
             return []
         names = {f"{d} x={x:.0f} dv={dv:.0f}": (d, x, dv) for d, x, dv in sample}
