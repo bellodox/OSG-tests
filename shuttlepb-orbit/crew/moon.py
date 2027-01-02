@@ -3,16 +3,21 @@
 """The crew's forecast for the crossing. All of it is computed by OSG Compute (`osg_flight`): the ship, the Moon and
 the Sun under each other's gravity, engine burns, the closest pass and the orbit round the Moon. This file only asks.
 Vectors are metres and m/s from the Earth, in the simulator's non-turning ecliptic axes."""
+import json
+from pathlib import Path
 
-GM_EARTH, GM_MOON, GM_SUN = 398600441800000.0, 4904000000000.0, 1.32712440018e20
-MOON_RADIUS = 1738000.0
-CAPTURE_PEAK_M = 950e3               # the peak a braking burn aims to stay under
-# The directions a burn can point, and the autopilot button of the simulator that holds each.
-MODES = {"prograde": 3, "retrograde": 4, "normal": 5, "antinormal": 6, "against_moon": 8}
-EMPTY_KG, EXHAUST_M_S, MAIN_N = 500.0, 5e4, 3e4
-# Under the prograde autopilot the nose sits this far (radians) outside the motion round the Earth: measured on the
-# recorded departure burns of run 53164559537. Without it the speed after the burn is 14 m/s off.
-NOSE_OUT = 0.0039
+
+
+def use(rules):
+    """Take the vehicle and body facts from the rules (as stored in OSG)."""
+    f = rules["facts"]
+    globals().update(GM_EARTH=f["gm_earth"], GM_MOON=f["gm_moon"], GM_SUN=f["gm_sun"],
+                     MOON_RADIUS=f["moon_radius_m"], EARTH_RADIUS=f["earth_radius_m"], EMPTY_KG=f["empty_kg"],
+                     EXHAUST_M_S=f["exhaust_m_s"], MAIN_N=f["thrust_n"], NOSE_OUT=f["nose_out_rad"],
+                     CAPTURE_PEAK_M=f["capture_peak_m"], MODES=f["modes"])
+
+
+use(json.loads((Path(__file__).parent / "rules.json").read_text(encoding="utf-8")))
 
 
 def state_of(obs):
@@ -72,7 +77,7 @@ def ahead(call, state):
     known = {0.0: state}
 
     def at(seconds):
-        start = max(t for t in known if t <= seconds)
+        start = max(t for t in list(known) if t <= seconds)
         if seconds > start:
             known[seconds] = coast(call, known[start], seconds - start)[0]
         return known[seconds]

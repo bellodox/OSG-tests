@@ -216,13 +216,21 @@ the low side over 50 km and the peak under 1000 km, still there one revolution l
 
 **The crew chooses every burn:** direction (prograde, retrograde, normal, antinormal, against the Moon-relative
 motion), start and dv. There are four kinds: departure, correction on the way, braking, and trim in orbit round the
-Moon. Each is rehearsed before it is flown.
+Moon. Each is rehearsed before it is flown, three at once on three OSG Compute servers that share one store. The one
+simulator flies the flights one after another.
 
 | Layer | What it does |
 |---|---|
 | System 0 | This code and the plugin wait, turn the ship with the autopilot, burn and cut off |
-| System 1 | Laya and a reflex: start from what memory says worked, pick which memory to read and which change to try |
+| System 1 | Laya and a reflex search: recall burns that reached the goal in the most similar situations (OSG Multi nearest-vector search), pick which memory to read, the next changes and the step size |
 | System 2 | Granite, only when there is nothing to start from, no gain in 40 rehearsals, or System 1 asks |
+
+**System 1 learns during the run:** every 24 new picks its decision layers are retrained beside the flying
+(`crew/learn_laya.py`) and swapped in; they are kept for later runs. A result that answers at random is not taken.
+
+**Rules are in OSG, not in the code:** vehicle facts, start, goal, kinds of burn, moves, step sizes, limits, timing,
+memory kinds and the commander's instructions are seeded once from `crew/rules.json` into OSG Multi and read back
+from there. A higher `version` in the file replaces them.
 
 **OSG tools the agents have** (`crew/agent.py`): every OSG Compute tool, OSG Multi (notes, search, context, flight
 samples, events, similar situations, saving findings), a forecast of one burn, and the ship's throttle, RCS and
@@ -231,13 +239,14 @@ autopilot buttons.
 **Calculations** are done by OSG Compute (`osg_flight`, added in Compute.18): flight under Earth, Moon and Sun gravity,
 burns, closest pass, braking needed, orbit round the Moon. Every call and reply is in `calls.jsonl`.
 
-**Learning:** every flight, failed ones too, leaves a lesson and its burns in OSG Multi and its path as telemetry.
-At the end of a run System 1's decision layers are trained on what its choices led to (`crew/learn_laya.py`).
-**Reassessing:** every 6 simulated hours on the way the pass is forecast again and corrected if it will miss; a wrong
-orbit after braking is repaired with a trim burn.
+**Memory that adds up:** every flight, failed ones too, leaves a lesson, its burns, its rehearsed cases and its path
+in OSG Multi. **Reassessing:** every 6 simulated hours on the way the pass is forecast again and corrected if it will
+miss; a wrong orbit after braking is repaired with a trim burn.
 
-**Set by code:** the starting orbit, the goal and the margins kept in rehearsal, the units of a step, and time
-acceleration. Rehearsed burns use the main engine only. The sign of "normal" in the forecast has not been checked
-against the simulator yet (`smoke.py` checks it).
+**Harness:** `crew/harness.py` (simulator files, full log, OSG Multi and Compute), `crew/agent.py` (System 1 and 2),
+`crew/moon.py` (asks `osg_flight`), `crew/depart.py` (rehearse and fly).
+
+**Not the crew's choice:** placing the ship at the start, and time acceleration. Rehearsed burns use the main engine
+only. The sign of "normal" in the forecast has not been checked against the simulator yet (`smoke.py` checks it).
 
 To run it, put `moon` in `shuttlepb-orbit/trigger`; its records are kept in `shuttlepb-orbit/moon-data`.

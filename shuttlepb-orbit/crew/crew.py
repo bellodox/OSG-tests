@@ -12,12 +12,13 @@ Compute server bounds a share of the chosen flight, and the drag and lift the si
 reports in flight calibrate the forecast.
 OSG Multi keeps knowledge, manual, policies, plans, predictions, evidence, air measurements and lessons.
 Predictions are never evidence: only the simulator decides."""
-import argparse, hashlib, itertools, json, math, os, re, subprocess, sys, threading, time, urllib.request
+import argparse, hashlib, itertools, json, math, os, re, sys, threading, time
 from concurrent.futures import ThreadPoolExecutor
 from fractions import Fraction
 from pathlib import Path
 
 import calc
+from harness import Compute, Lines, Record, Store, http_json
 import physics
 import predict
 
@@ -273,12 +274,6 @@ def brief(o):
                                   "dynp_pa", "landed", "event", "restart")}
 
 
-def http_json(url, body, timeout):
-    req = urllib.request.Request(url, json.dumps(body).encode(), {"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return json.load(r)
-
-
 GUIDE = """OSG MEMORY (OSG Multi, context shuttlepb/knowledge): what every run and setup learned. Why use it: every
 flight costs real time and the simulator is slow, so do not rediscover what is already stored.
 Ask with {"op":"notes","kind":KIND,"limit":N} (newest last).
@@ -305,83 +300,6 @@ USE_MEMORY = """OSG MEMORY is what earlier flights learned; flights are slow, so
 `previous_runs` (start from the best plan, do not repeat how they ended), `similar_past` (repeat what gained,
 avoid what failed), `rejected` (do not propose these again), `lessons`, `osg_compute` (trust it over your own
 arithmetic)."""
-
-
-class Record:
-    """The full log: every call of System 0, 1, 2 and OSG with its complete input and output."""
-    def __init__(self, path):
-        self.f, self.lock, self.n = open(path, "a", encoding="utf-8"), threading.Lock(), 0
-
-    def __call__(self, system, call, agent, given, got, seconds=None):
-        with self.lock:
-            self.n += 1
-            self.f.write(json.dumps({"n": self.n, "at": round(time.time(), 3), "system": system, "call": call,
-                                     "agent": agent, "seconds": seconds, "input": given, "output": got},
-                                    separators=(",", ":"), default=str) + "\n")
-            self.f.flush()
-
-
-class Store:
-    """The OSG Multi bridge, with every request and reply written to the full log."""
-    def __init__(self, lines, record):
-        self.io, self.record = lines, record
-
-    def ask(self, obj):
-        t = time.time()
-        r = self.io.ask(obj)
-        given = obj
-        if obj["op"] == "telemetry":                 # the samples themselves are in samples.jsonl
-            given = {**obj, "samples": {"count": len(obj["samples"]), "first": obj["samples"][0]["t"],
-                                        "last": obj["samples"][-1]["t"]}}
-        self.record("osg_multi", obj["op"], obj.get("actor"), given, r, round(time.time() - t, 4))
-        return r
-
-
-class Lines:
-    """A child process that answers one JSON line per JSON line."""
-    def __init__(self, argv):
-        self.p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8")
-        self.lock = threading.Lock()
-
-    def read(self):
-        line = self.p.stdout.readline()
-        if not line:
-            raise RuntimeError(f"child exited: {self.p.args}")
-        return json.loads(line)
-
-    def send(self, obj):
-        self.p.stdin.write(json.dumps(obj) + "\n")
-        self.p.stdin.flush()
-
-    def ask(self, obj):
-        with self.lock:
-            self.send(obj)
-            return self.read()
-
-
-class Compute:
-    """One OSG Compute MCP server per agent."""
-    def __init__(self, runtime, store):
-        self.io = Lines([sys.executable, str(runtime / "server.py"), "--store", str(store), "--allow-publish"])
-        self.id = 0
-        self.rpc("initialize", {"protocolVersion": "2025-11-25", "capabilities": {},
-                                "clientInfo": {"name": "orbit-crew", "version": "1"}})
-        self.io.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
-        self.tools = {t["name"]: t for t in self.rpc("tools/list", {})["tools"]}
-
-    def rpc(self, method, params):
-        self.id += 1
-        r = self.io.ask({"jsonrpc": "2.0", "id": self.id, "method": method, "params": params})
-        if "error" in r:
-            return {"error": r["error"]["message"]}
-        return r["result"]
-
-    def call(self, name, args):
-        if name == "schema":
-            tool = self.tools.get(args.get("name"))
-            return tool["inputSchema"] if tool else {"error": "unknown tool"}
-        r = self.rpc("tools/call", {"name": name, "arguments": args})
-        return json.loads(r["content"][0]["text"]) if "content" in r else r
 
 
 class Crew:

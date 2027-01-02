@@ -1,34 +1,93 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""How the crew's minds reach OSG. System 1 (Laya with a reflex) picks among options in a fraction of a second.
-System 2 (Granite) is called only when System 1 escalates: it has every OSG Compute tool, the OSG memory and the
-ship's own controls, and calls them itself."""
+"""The crew's two minds. System 1 (Laya) picks among options in a fraction of a second and is trained, while the
+run goes on, on what its picks led to. System 2 (Granite) is called only when System 1 cannot go on: it has every
+OSG Compute tool, the OSG memory and the ship's own controls, and calls them itself."""
 import json
+import os
+import subprocess
+import sys
 import time
+from pathlib import Path
 
-from crew import http_json
+from harness import http_json
 import moon
 
-MEMORY = {
-    "guide": "how this memory is organised and why to use it (read first)",
-    "lesson": "after every flight: what was tried, what came of it and why it failed or succeeded",
-    "departure_flown": "departure burns flown: values, direction and result",
-    "braking_flown": "braking burns flown: values, direction and result",
-    "correction_flown": "corrections flown on the way to the Moon",
-    "trim_flown": "burns flown in orbit round the Moon to repair it",
-    "crossing2": "whole flights and how they ended",
-    "rehearsals": "what rehearsing found and which changes helped",
-    "advice": "what the commander concluded earlier, to reuse",
-}
-GUIDE = ("OSG MEMORY of the Moon crossing. Why use it: every flight costs real time, so read what earlier flights and "
-         "other setups learned before trying anything, and save what you learn so they need not find it again.\n"
-         + "\n".join(f"{k}: {v}" for k, v in MEMORY.items()))
-SYSTEM = """You are the commander of the spacecraft ShuttlePB, flying from Earth orbit into orbit round the Moon.
-Use your tools. First look in OSG memory, then calculate with OSG Compute (forecast flies the ship through OSG's
-osg_flight from its present state), then answer with decide. Save anything another crew should know with memory_save.
-Directions: prograde, retrograde, normal, antinormal, against_moon. Never guess what a tool can tell you.
-OSG Compute tools (osg_schema gives a tool's arguments, osg_call runs it):
-"""
+
+class System1:
+    """Laya. Its decision layers learn from every pick's outcome and are swapped in during the run."""
+    def __init__(self, data, out, record, log, train_after):
+        import laya
+        import learn_laya
+        self.laya, self.record, self.log, self.out, self.train_after = laya, record, log, Path(out), train_after
+        self.heads, self.stored = Path(data) / "laya_heads.safetensors", Path(data) / "laya_examples.jsonl"
+        self.model = None
+        if self.heads.exists():                          # what earlier runs taught it
+            try:
+                self.model = laya.load(str(learn_laya.merge(self.heads, self.out / "laya_carried")))
+            except Exception as e:
+                log({"laya_error": repr(e)})
+        self.model = self.model or laya.load("convaiinnovations/laya-multilingual")
+        self.rows = {}
+        if self.stored.exists():
+            self.rows = {r["state"]: r for r in map(json.loads, self.stored.read_text().splitlines())}
+        self.new, self.training, self.trainings = 0, None, 0
+
+    def pick(self, question, options, k=1):
+        """The k options Laya rates highest, best first, and the question as asked."""
+        q = {"a": {"type": "choice", "instructions": question, "criteria": options}}
+        began = time.time()
+        p = self.model.predict(question, q)["answers"]["a"]["probabilities"]
+        chosen = sorted(options, key=lambda o: -p.get(o, 0))[:k]
+        self.record("system1", "laya", "pilot", q, {"probabilities": p, "picked": chosen},
+                    round(time.time() - began, 3))
+        return chosen, q
+
+    def learned(self, q, good):
+        """good: {option picked: whether it led to something better}."""
+        options = list(q["a"]["criteria"])
+        won = [o for o, better in good.items() if better]
+        share = won or [o for o in options if o not in good] or options
+        rest = [o for o in options if o not in share]
+        p = {o: 0.9 / len(share) if rest else 1 / len(share) for o in share}
+        p.update({o: 0.1 / len(rest) for o in rest})
+        state = q["a"]["instructions"]
+        self.rows[state] = {"state": state, "questions": q, "gold": {"a": {"probabilities": p}}}
+        self.new += 1
+
+    def save(self):
+        self.stored.write_text("".join(json.dumps(r) + "\n" for r in list(self.rows.values())[-400:]))
+
+    def train(self, wait=False):
+        """Train beside the flying; take the new layers over when ready."""
+        if self.training:
+            process, out, began = self.training
+            if wait:
+                try:
+                    process.wait(900)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+            if process.poll() is None:
+                return
+            self.training = None
+            self.record("system1", "training_done", "harness", str(out), {"code": process.returncode},
+                        round(time.time() - began))
+            if process.returncode == 0:
+                self.model = self.laya.load(str(out))
+                self.trainings += 1
+        if wait or self.new < self.train_after or len(self.rows) < 20:
+            return
+        self.new = 0
+        self.save()
+        batch = self.out / "train.jsonl"
+        batch.write_text("".join(json.dumps(r) + "\n" for r in list(self.rows.values())[-120:]))
+        out = self.out / f"laya{self.trainings + 1}"
+        log = open(self.out / "training.log", "a")
+        process = subprocess.Popen([sys.executable, str(Path(__file__).parent / "learn_laya.py"), str(batch),
+                                    str(out), str(self.heads)], stdout=log, stderr=log,
+                                   env={**os.environ, "OMP_NUM_THREADS": "1"})
+        self.training = (process, out, time.time())
+        self.record("system1", "training_started", "harness", {"examples": len(self.rows)}, str(out))
 
 
 def _tool(name, description, properties, required=()):
@@ -37,8 +96,9 @@ def _tool(name, description, properties, required=()):
 
 
 TEXT, NUMBER = {"type": "string"}, {"type": "number"}
-TOOLS = [
-    _tool("memory_notes", "Latest OSG memory records of one kind: " + "; ".join(f"{k} = {v}" for k, v in MEMORY.items()),
+def tools(memory_kinds):
+    return [
+    _tool("memory_notes", "Latest OSG memory records of one kind: " + "; ".join(f"{k} = {v}" for k, v in memory_kinds.items()),
           {"kind": TEXT, "n": NUMBER}, ("kind",)),
     _tool("memory_search", "Records of one kind that match words.", {"kind": TEXT, "words": TEXT}, ("kind", "words")),
     _tool("memory_save", "Keep a finding in OSG memory for later flights and other crews.", {"text": TEXT}, ("text",)),
@@ -58,60 +118,30 @@ TOOLS = [
 ]
 
 
-class Mind:
-    def __init__(self, crew, compute, fly, say):
-        """compute(name, args) runs and logs OSG Compute; fly(controls) flies them and returns the observation."""
-        self.crew, self.compute, self.fly, self.say = crew, compute, fly, say
-        self.obs, self.examples, self.asked = None, [], None
-        if [n["text"] for n in crew.notes("guide", 1)] != [GUIDE]:
-            crew.note("harness", "guide", GUIDE)
-        self.system = SYSTEM + "\n".join(f"{n}: {t.get('description', '')[:120]}" for n, t in crew.compute.tools.items())
-
-    # ---- System 1 ----
-    def pick(self, question, options):
-        q = {"a": {"type": "choice", "instructions": question, "criteria": options}}
-        began = time.time()
-        p = self.crew.laya.predict(question, q)["answers"]["a"]["probabilities"]
-        choice = max(options, key=lambda o: p.get(o, 0))
-        self.crew.record("system1", "laya", "pilot", q, {"probabilities": p, "flown": choice},
-                         round(time.time() - began, 3))
-        self.asked = (question, q, choice)
-        return choice
-
-    def learned(self, better):
-        """What the last choice led to becomes a training example for System 1."""
-        if self.asked:
-            question, q, choice = self.asked
-            options = list(q["a"]["criteria"])
-            good = 0.85 if better else 0.02
-            p = {o: (good if o == choice else (1 - good) / (len(options) - 1)) for o in options}
-            self.examples.append({"state": question, "questions": q, "gold": {"a": {"probabilities": p}}})
-            self.asked = None
-
-    def recall(self, kind, n):
-        out = []
-        for note in self.crew.notes(kind, n):
-            try:
-                out.append(json.loads(note["text"]))
-            except ValueError:
-                out.append(note["text"])
-        return out
+class System2:
+    """Granite, with tools."""
+    def __init__(self, llm, memory, compute, record, log, rules, fly, say):
+        self.llm, self.memory, self.compute, self.record, self.log = llm, memory, compute, record, log
+        self.fly, self.say, self.obs, self.calls = fly, say, None, 0
+        self.tools = tools(rules["memory"])
+        self.system = rules["commander"] + "\nOSG Compute tools (osg_schema gives a tool's arguments, osg_call runs it):\n" + \
+            "\n".join(f"{n}: {t.get('description', '')[:120]}" for n, t in compute.tools.items())
 
     # ---- System 2 ----
     def tool(self, name, args):
         if name == "memory_notes":
-            return [x["text"][:400] for x in self.crew.notes(args["kind"], int(args.get("n") or 3))]
+            return [x["text"][:400] for x in self.memory.notes(args["kind"], int(args.get("n") or 3))]
         if name == "memory_search":
-            r = self.crew.osg.ask({"op": "search", "kind": args["kind"], "query": args["words"], "n": 3})
+            r = self.memory.ask({"op": "search", "kind": args["kind"], "query": args["words"], "n": 3})
             return [x["text"][:400] for x in r.get("items", [])]
         if name == "memory_save":
-            return self.crew.note("granite", "advice", args["text"])
+            return self.memory.note("granite", "advice", args["text"])
         if name == "osg_multi":
             if args["op"] not in ("context", "recent", "range", "events", "streams", "similar"):
                 return {"error": "unknown operation"}
-            return self.crew.osg.ask({**(args.get("args") or {}), "op": args["op"]})
+            return self.memory.ask({**(args.get("args") or {}), "op": args["op"]})
         if name == "osg_schema":
-            return self.crew.compute.call("schema", {"name": args["tool"]})
+            return self.compute("schema", {"name": args["tool"]})
         if name == "osg_call":
             return self.compute(args["tool"], args.get("args") or {})
         if name == "forecast":
@@ -132,22 +162,22 @@ class Mind:
 
     def command(self, question, obs, calls=8):
         """System 2 works the question with its tools and returns (direction, x, dv), or None."""
-        self.obs = obs
+        self.obs, self.calls = obs, self.calls + 1
         seen = {k: obs.get(k) for k in ("alt_m", "period_s", "fuel_kg", "tgt_dist_km", "tgt_alt_km", "tgt_speed",
                                         "tgt_pe_km", "tgt_ap_km", "tgt_ecc")}
         messages = [{"role": "system", "content": self.system},
                     {"role": "user", "content": f"{question}\nInstruments: {json.dumps(seen)}"}]
         for turn in range(calls):
-            body = {"messages": messages, "tools": TOOLS, "temperature": 0.7, "max_tokens": 300,
+            body = {"messages": messages, "tools": self.tools, "temperature": 0.7, "max_tokens": 300,
                     "cache_prompt": True, "chat_template_kwargs": {"enable_thinking": False},
                     "tool_choice": "required"}
             began = time.time()
             try:
-                reply = http_json(self.crew.a.llm + "/v1/chat/completions", body, 900)["choices"][0]["message"]
+                reply = http_json(self.llm + "/v1/chat/completions", body, 900)["choices"][0]["message"]
             except (OSError, ValueError, KeyError) as e:
-                self.crew.log({"granite_error": repr(e)})
+                self.log({"granite_error": repr(e)})
                 return None
-            self.crew.record("system2", "granite", "commander", {"messages": messages[1:]}, reply,
+            self.record("system2", "granite", "commander", {"messages": messages[1:]}, reply,
                              round(time.time() - began, 1))
             calls_made = reply.get("tool_calls") or []
             if not calls_made:

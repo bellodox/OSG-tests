@@ -92,6 +92,18 @@ async function handle(m) {
     return { items: nearest(index, vectorOf(m.state), m.n).filter((h) => h.similarity >= m.least)
       .map((h) => ({ similarity: Math.round(h.similarity * 1e4) / 1e4, ...situations.rows[at.get(h.key)] })) };
   }
+  if (m.op === 'nearest') {   // rehearsed burns of one kind in the most similar situations: OSG's nearest-vector search
+    const rows = [];
+    for (const n of notes) {
+      if (n.kind !== 'cases') continue;
+      try { const r = JSON.parse(n.text); if (r.burn === m.burn) rows.push(...r.cases.map((c) => ({ ...c, sit: r.sit, run: r.run }))); } catch { /* cut off */ }
+    }
+    if (!rows.length) return { items: [] };
+    const vec = (s) => Float32Array.from(s.flatMap((x) => { const a = Math.min(1, Math.max(0, x)) * Math.PI; return [Math.cos(a), Math.sin(a)]; }).map((y) => y / Math.sqrt(s.length)));
+    const keys = rows.map((_, i) => String(i));
+    const index = { model: 'burn-case-1', dimension: 2 * m.sit.length, keys, hashes: keys.map((k) => textDigest(k)), data: Float32Array.from(rows.flatMap((r) => Array.from(vec(r.sit)))) };
+    return { items: nearest(index, vec(m.sit), m.n).map((h) => ({ similarity: Math.round(h.similarity * 1e4) / 1e4, ...rows[Number(h.key)] })) };
+  }
   if (m.op === 'compute') {
     const run = await importRun(store, computeAssets, m.name, m.journal);
     return { run: m.name, format: run?.format };

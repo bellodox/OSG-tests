@@ -53,7 +53,7 @@ sys.path.insert(0, str(Path(__file__).parent / "crew"))
 import moon
 
 
-from crew import Compute   # the real OSG Compute, as the crew uses it
+from harness import Compute   # the real OSG Compute, as the crew uses it
 
 exact = Compute(Path(__file__).parent / "runtime" / "compute", Path(sys.argv[1]) / "compute.sqlite").call
 
