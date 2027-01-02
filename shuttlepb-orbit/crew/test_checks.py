@@ -151,5 +151,11 @@ for value, kept in ((2.0, 2.0), (3.0, 2.0)):
     check(f"after trying a plan worth {p.rehearse([{'value': value}])['score']} the plan is {kept:g}",
           p.steps[0]["value"] == kept, p.steps[0]["value"])
 
+import time
+from types import SimpleNamespace
+for label, since, want in (("a crew that just asked cannot ask again", 10, False), ("a crew stuck for 5 minutes can ask again", 301, True)):
+    me = SimpleNamespace(asked={"pad": 1}, flight={"consulted": True, "rose_at": time.time() - 900, "asked_at": time.time() - since})
+    check(label, pilot.Pilot.may_ask(me, "pad") is want)
+
 print(f"{len(failures)} failed")
 sys.exit(1 if failures else 0)

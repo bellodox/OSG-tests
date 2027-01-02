@@ -72,6 +72,8 @@ Workflow `orbit-run` starts on a change to `trigger` on branch `orbit-test`, or 
 | `empty records` | start with nothing flown stored; records go to `results/run-<id>/data`, `data/` stays as it is |
 | `start date MJD <day>` | the same start on another date |
 
+The pilot may ask the commander once per situation and once per flight; after 5 minutes without progress she may ask again.
+
 Progress is published to `progress.txt` on branch `orbit-progress` while it runs. `results/run-<id>/` holds the summary, one line per flight
 (`flights.jsonl`), every call of all layers (`calls-*.jsonl.gz`), telemetry and the replay (`replay.tar.gz`: copy its
 `Flights` and `Scenarios` into the simulator folder and open a scenario under `Playback`).

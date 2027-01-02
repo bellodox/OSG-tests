@@ -256,6 +256,9 @@ if FAR:                                            # the same pilot, the other g
         return far.instruments(o, name_of(setting_of(o)))
 
 
+STUCK_S = 300             # seconds of real time without progress after which she may ask the commander again
+
+
 class Pilot(Crew):
     def __init__(self, a):
         super().__init__(a)
@@ -796,6 +799,8 @@ class Pilot(Crew):
     def judge(self, obs, key):
         """One decision of System 1. Returns (the setting flown from now, the command to send or None)."""
         present = name_of(setting_of(obs))
+        if self.flight and phi(obs) > self.flight["top"] + 0.01:
+            self.flight["top"], self.flight["rose_at"] = phi(obs), time.time()
         tried = {a: self.value(key, a) for a in self.table.get(key, {})}
         near = self.alike(obs)
         advice = self.offered(key)
@@ -881,8 +886,12 @@ class Pilot(Crew):
 
     # ---- System 2 ------------------------------------------------------------------------
     def may_ask(self, key):
-        """Once per situation, and once per flight while flying: every question stops the clock and costs minutes."""
-        return not self.asked.get(key) and not (self.flight and self.flight["consulted"])
+        """Once per situation, and once per flight while flying: every question stops the clock and costs minutes.
+        A flight that has made no progress for STUCK_S since the last question may ask again."""
+        f = self.flight
+        if f and time.time() - max(f["rose_at"], f.get("asked_at", 0)) >= STUCK_S:
+            return True
+        return not self.asked.get(key) and not (f and f["consulted"])
 
     # ---- the crew's messages, as OSG Multi records: each side acts on what it reads there ---------
     def tell(self, actor, kind, message, answers=()):
@@ -905,7 +914,7 @@ class Pilot(Crew):
         offered to her with the next decision; it moves no control."""
         self.asked[key] = self.asked.get(key, 0) + 1
         if self.flight:
-            self.flight["consulted"] = True
+            self.flight["consulted"], self.flight["asked_at"] = True, time.time()
         self.stats["consults"] += 1
         try:
             call = self.heard("consult", self.tell("pilot", "consult", {"why": why, "instruments": instruments(obs)}))
@@ -1036,6 +1045,7 @@ class Pilot(Crew):
         self.flight = {"start": start, "prefix": list(prefix), "steps": [], "t0": obs["t"], "low_since": None,
                        "changed": obs["t"], "attempt": obs["attempt"], "began": time.time(), "wall": time.time(),
                        "slowest": 0.0, "cell": None, "reflex_at": -1e9, "consulted": False, "trace": [],
+                       "top": 0.0, "rose_at": time.time(),
                        "at": prefix[-1].get("at", 0) if prefix else 0, "since": obs["t"], "done": False,
                        "checked": -1e9, "failing": None,
                        "counts": {k: self.stats[k] for k in ("reflex", "similar", "laya", "osg_forecasts")}}
