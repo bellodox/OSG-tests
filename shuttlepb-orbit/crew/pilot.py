@@ -858,6 +858,8 @@ class Pilot(Crew):
                 if not self.planner.tried:                  # the simulator waits while System 2 plans
                     self.pad = obs
                     self.planner.first(f"on the pad, {json.dumps({k: round(v, 1) for k, v in readings(obs).items()})}")
+                    self.publish_progress()                 # the plan can be read while the run goes on
+                    self.progress_at = 0
                 self.new_flight(obs, "pad")
                 return self.fly(obs)
             return policy("coast", 0.2)
@@ -994,7 +996,8 @@ class Pilot(Crew):
         self.progress_at = time.time()
         import base64
         flights = self.out / "flights.jsonl"
-        text = json.dumps({"run": self.a.run, **self.stats, "cells": len(self.table)}) + "\n"
+        text = json.dumps({"run": self.a.run, **self.stats, "cells": len(self.table), "plan_version": self.planner.version,
+                           "plan": self.planner.steps, "plan_rehearsal": self.planner.text}) + "\n"
         text += "\n".join(flights.read_text().splitlines()[-150:]) if flights.exists() else ""
         url = f"https://api.github.com/repos/{repo}/contents/shuttlepb-orbit/progress.txt"
         head = {"Authorization": "Bearer " + token, "Accept": "application/vnd.github+json"}
