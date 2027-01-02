@@ -501,6 +501,8 @@ def main():
         flight["decision"] = choose(facts)
         kind = flight["decision"]["choice"]
         if kind != "coast":
+            clock(True)
+            obs = sim.obs                                    # the search starts from where the ship is now
             man = plan(kind, moon.state_of(obs), obs["t"], obs["fuel_kg"], facts=facts)
             clock(True)                                      # time ran during the search: waits count from now
             if man:

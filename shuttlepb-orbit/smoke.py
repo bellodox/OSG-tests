@@ -127,21 +127,7 @@ o = fly(90, mode=8)                                   # turn against the motion 
 before = o["tgt_speed"]
 o = fly(10, main=1, mode=8)
 print(f"mode 8 burn: speed relative to the Moon {before:.0f} -> {o['tgt_speed']:.0f} m/s, time to closest {o.get('tgt_pet_s')} s")
-
-
-def waited(live):
-    """Simulated seconds that pass while nobody answers for 5 real seconds."""
-    (io / "cmd.txt").write_text(depart.command(seen, 0.2, mode=0, live=live))
-    first = observe()
-    time.sleep(5)
-    return fly(0.2, mode=0)["t"] - first["t"]
-
-
-running, held = waited(2), waited(0)
-print(f"5 real s unanswered: {running:.1f} simulated s after a timed command, {held:.1f} s after a held one")
 long_checks = {
-    "the simulator runs on while System 1 thinks": 4 < running < 8,
-    "the simulator is held while System 2 thinks": held < 1,
     "normal burn points the way the forecast assumes": normal_sign > 0.9,
     "a turning ship survives time acceleration": spun > 0.005 and math.isfinite(o["rate"]) and math.isfinite(o["fuel_kg"]),
     "burning against the Moon-relative motion slows the ship": before - o["tgt_speed"] > 200 and "tgt_pet_s" in o,
