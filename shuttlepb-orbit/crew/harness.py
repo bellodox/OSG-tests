@@ -215,6 +215,15 @@ class Simulator:
                     raise
                 time.sleep(0.001)
 
+    def catch_up(self):
+        """Take an observation the plugin published unasked (its wait for a held command ran out)."""
+        try:
+            obs = json.loads((self.io / "obs.json").read_text())
+        except (OSError, ValueError):
+            return
+        if obs["seq"] != self.seq:
+            self.obs, self.seq = obs, obs["seq"]
+
     def read(self):
         """The next observation."""
         heard = time.time()

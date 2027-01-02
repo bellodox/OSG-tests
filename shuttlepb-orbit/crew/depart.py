@@ -130,15 +130,17 @@ def main():
 
     held_s = [0.0]                                      # time System 2 took with the simulator held
 
-    def hold():
-        """System 2 is slow: the simulator is held while it thinks. It runs on only while System 1 thinks."""
-        sim.send(command(sim.seq, 0.02, mode=0, live=0))
+    def clock(running):
+        """The simulator runs on while System 1 thinks (True) and is held while System 2 thinks (False). Either way
+        the instruments are read afresh."""
+        sim.catch_up()
+        sim.send(command(sim.seq, 0.02, mode=0, live=2 if running else 0))
         sim.read()
 
     def ask_commander(kind, why, read):
         """System 2 thinks on its own thread, the simulator held; System 1 goes on rehearsing meanwhile."""
         k = KINDS[kind]
-        hold()
+        clock(False)
         question, obs = (f"{why} Choose the {kind} burn: {k['means']}; x from {k['low'][0]:g} to {k['high'][0]:g}, dv "
                          f"from {k['low'][1]:g} to {k['high'][1]:g}. System 1 read this in OSG memory: "
                          f"{json.dumps(read)[:900]}"), sim.obs
@@ -146,8 +148,11 @@ def main():
 
         def think():
             began = time.time()
-            answer = commander.command(question, obs)
-            took = time.time() - began
+            try:
+                answer = commander.command(question, obs)
+            finally:
+                took = time.time() - began
+                clock(True)                                  # System 2 is done: time runs again at once
             held_s[0] += took
             return (limited(kind, answer) if answer and answer[0] in moon.MODES else None), took
         return thinker.submit(think)
@@ -497,6 +502,7 @@ def main():
         kind = flight["decision"]["choice"]
         if kind != "coast":
             man = plan(kind, moon.state_of(obs), obs["t"], obs["fuel_kg"], facts=facts)
+            clock(True)                                      # time ran during the search: waits count from now
             if man:
                 return take(man)
             say({"no_burn_found": kind})
