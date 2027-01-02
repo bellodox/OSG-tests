@@ -49,8 +49,16 @@ def changed(steps, edit):
     return out
 
 
+def cut(text, most):
+    """A text too long to hand over says so."""
+    return text if len(text) <= most else f"{text[:most]} ...[{len(text) - most} characters cut]"
+
+
 def said(step, number, of):
     return f"Plan step {number}/{of}: {step['do']}: {short(step)}."
+
+
+THINK = 2048    # Granite's thinking tokens per reply; run.ps1 gives llama-server the same --reasoning-budget
 
 
 class Planner:
@@ -67,12 +75,15 @@ class Planner:
         manual = "\n".join(n["text"] for n in self.memory.notes("manual", 40))[:14000]
         body = {"messages": [{"role": "system", "content": f"{COMMANDER}\nFLIGHT MANUAL:\n{manual}"},
                              {"role": "user", "content": user}],
-                "temperature": 0.7, "max_tokens": tokens, "cache_prompt": True,
-                "chat_template_kwargs": {"enable_thinking": False},
+                "temperature": 0.7, "max_tokens": THINK + tokens, "cache_prompt": True,
+                "chat_template_kwargs": {"enable_thinking": True},
                 "response_format": {"type": "json_schema", "json_schema": {"name": "out", "schema": schema}}}
         began = time.time()
-        text = http_json(self.llm + "/v1/chat/completions", body, 900)["choices"][0]["message"].get("content") or ""
-        self.record("system2", "plan_call", "commander", {"task": user}, {"reply": text}, round(time.time() - began, 1))
+        said_ = http_json(self.llm + "/v1/chat/completions", body, 1800)["choices"][0]["message"]
+        text, thought = said_.get("content") or "", said_.get("reasoning_content") or ""
+        self.record("system2", "plan_call", "commander", {"task": user}, {"thought": thought, "reply": text},
+                    round(time.time() - began, 1))
+        self.log({"plan_call_s": round(time.time() - began, 1), "thought": thought[-1500:], "reply": text[-1500:]})
         return json.loads(text)
 
     def read(self):
@@ -94,11 +105,11 @@ class Planner:
         found = {}
         for q in questions:
             for item in self.memory.graphrag(q, 600):
-                found.setdefault(item["id"], f"- {item['task']}: {item['decision'][:300]}")
-        lessons = [f"- {n['text'][:250]}" for n in self.memory.notes("lesson", 8)]
+                found.setdefault(item["id"], f"- {item['task']}: {cut(item['decision'], 900)}")
+        lessons = [f"- {cut(n['text'], 600)}" for n in self.memory.notes("lesson", 8)]
         self.record("system2", "plan_reading", "commander", {"questions": questions}, {"records": list(found)})
-        return ("FROM MEMORY:\n" + "\n".join(found.values())[:5000] + "\nLESSONS OF FLIGHTS:\n" +
-                ("\n".join(lessons)[:2000] or "- none yet"))
+        return ("FROM MEMORY:\n" + cut("\n".join(found.values()), 9000) + "\nLESSONS OF FLIGHTS:\n" +
+                (cut("\n".join(lessons), 3000) or "- none yet"))
 
     def clean(self, steps):
         out = []
@@ -181,7 +192,7 @@ class Planner:
             self.reading = self.read()
             why = f"NOW: {now}\n" + (f"An earlier plan in memory: {json.dumps(earlier[-1]['steps'])}; its rehearsal: "
                                      f"{earlier[-1]['rehearsal']}\n" if earlier else "")
-            best = self.draft(why, 16, 420)
+            best = self.draft(why, 16, 1500)
             if best:
                 self.adopt(best, "reading")
         except Exception as e:                          # System 1 then flies without a plan
@@ -197,9 +208,9 @@ class Planner:
             lately = self.recall([f"How is this reached: {self.goal}", report[:200]])    # what was learned since
             now = self.rehearse(self.steps)             # the present plan, as the forecast stands today
             self.score, self.text = now["score"], now["text"]
-            best = self.draft(f"SINCE THE LAST PLAN\n{lately[:3000]}\n"
+            best = self.draft(f"SINCE THE LAST PLAN\n{cut(lately, 6000)}\n"
                               f"The plan {json.dumps(self.steps)} was flown and failed: {report}\n"
-                              "Change what made it fail.", 8, 240, (self.steps, now))
+                              "Change what made it fail.", 8, 900, (self.steps, now))
             # a plan that rehearses worse than the best so far is taken only after several failures
             if best and (best[1]["score"] >= self.top - 0.05 or self.failed >= 3):
                 self.adopt(best, report[:300])

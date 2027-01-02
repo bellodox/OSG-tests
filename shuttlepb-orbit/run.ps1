@@ -17,7 +17,7 @@ $env:ORBIT_RUN = $Run
 $aim = (Get-Content "$PSScriptRoot/crew/goals.json" -Raw | ConvertFrom-Json).$Goal
 if (-not $aim) { throw "no goal named $Goal in goals.json" }
 $env:ORBIT_GOAL = $Goal; $env:ORBIT_TARGET = if ($both) { "Moon" } else { $aim.target }; $env:ORBIT_CEILING_KM = $aim.reset_above_km
-$env:ORBIT_IO = "$Out/io"; $env:ORBIT_CMD_TIMEOUT = "1800"; $env:ORBIT_SAMPLE_S = "5"
+$env:ORBIT_IO = "$Out/io"; $env:ORBIT_CMD_TIMEOUT = "3600"; $env:ORBIT_SAMPLE_S = "5"
 # Physical cores or all threads: measure, then use the faster one.
 $bench = (Get-ChildItem $Llama -Recurse -Filter llama-bench.exe | Select-Object -First 1).FullName
 $threads = 2
@@ -30,7 +30,7 @@ try {
 if (-not $readers) { $readers = $threads }
 # One slot: on this CPU parallel replies gain almost nothing, and one slot reads the shared text once.
 $server = Start-Process (Get-ChildItem $Llama -Recurse -Filter llama-server.exe | Select-Object -First 1).FullName `
-  -ArgumentList "-m `"$Model`" --port 8080 -c 16384 -np 1 --jinja -t $threads -tb $readers --reasoning-budget 300" -PassThru `
+  -ArgumentList "-m `"$Model`" --port 8080 -c 16384 -np 1 --jinja -t $threads -tb $readers --reasoning-budget 2048" -PassThru `
   -RedirectStandardOutput "$Out/llama.out.txt" -RedirectStandardError "$Out/llama.err.txt"
 $ready = $false
 foreach ($i in 1..300) {

@@ -125,7 +125,7 @@ def revision_of(raw):
     return {k: r[k].strip()[:160] for k in REVISION}
 
 
-THINK = 300          # matches --reasoning-budget in run.ps1
+THINK = 2048         # matches --reasoning-budget in run.ps1
 CHECK_BURN, CHECK_COAST = 20, 60      # sim seconds between instrument checks while a stage flies
 AGENTS = [*ROLES, "commander"]
 
@@ -772,8 +772,7 @@ class Crew:
         """One Granite call. The long shared text comes first so the server reads it only once."""
         body = {"messages": [{"role": "system", "content": self.shared}, {"role": "user", "content": task}],
                 "temperature": 1.0, "top_p": 0.95, "max_tokens": max_tokens, "cache_prompt": True,
-                "chat_template_kwargs": {"enable_thinking": True, "low_effort": True} if think
-                else {"enable_thinking": False}}
+                "chat_template_kwargs": {"enable_thinking": bool(think)}}
         if schema:
             body["response_format"] = {"type": "json_schema", "json_schema": {"name": "out", "schema": schema}}
         t = time.time()

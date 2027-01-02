@@ -155,6 +155,7 @@ import time
 from types import SimpleNamespace
 for label, since, want in (("a crew that just asked cannot ask again", 10, False), ("a crew stuck for 5 minutes can ask again", 301, True)):
     me = SimpleNamespace(asked={"pad": 1}, flight={"consulted": True, "rose_at": time.time() - 900, "asked_at": time.time() - since})
+    me.stuck = lambda: pilot.Pilot.stuck(me)
     check(label, pilot.Pilot.may_ask(me, "pad") is want)
 
 print(f"{len(failures)} failed")

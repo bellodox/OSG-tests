@@ -849,9 +849,13 @@ class Pilot(Crew):
             elif advice["left"] <= 0:
                 self.judged(False)
         # she cannot tell the options apart at the furthest point reached: the commander is asked for her
-        if (self.last_p and max(self.last_p.values()) < 1.2 / len(criteria) and self.may_ask(key) and not self.advice
-                and phi(obs) >= max(0.1 if FAR else 0.2, self.best_reached - 0.03)):
-            self.advice = self.consult(obs, key, "I cannot tell my options apart at the furthest point we reached")
+        unsure = (self.last_p and max(self.last_p.values()) < 1.2 / len(criteria) and self.may_ask(key)
+                  and phi(obs) >= max(0.1 if FAR else 0.2, self.best_reached - 0.03))
+        stuck = self.stuck()                          # on the pad too: a loop of looks asks for nothing by itself
+        if (unsure or stuck) and not self.advice:
+            self.advice = self.consult(obs, key, f"no progress for {STUCK_S // 60} minutes; my last actions: "
+                                       f"{', '.join(self.did[-4:])}" if stuck else
+                                       "I cannot tell my options apart at the furthest point we reached")
         if pick == "look":
             screen = self.choose("Read which?", SCREENS, state)
             if screen == "commander":
@@ -887,11 +891,14 @@ class Pilot(Crew):
     # ---- System 2 ------------------------------------------------------------------------
     def may_ask(self, key):
         """Once per situation, and once per flight while flying: every question stops the clock and costs minutes.
-        A flight that has made no progress for STUCK_S since the last question may ask again."""
+        A stuck flight may ask again."""
         f = self.flight
-        if f and time.time() - max(f["rose_at"], f.get("asked_at", 0)) >= STUCK_S:
-            return True
-        return not self.asked.get(key) and not (f and f["consulted"])
+        return self.stuck() or not self.asked.get(key) and not (f and f["consulted"])
+
+    def stuck(self):
+        """No progress for STUCK_S since the last answer."""
+        f = self.flight
+        return bool(f) and time.time() - max(f["rose_at"], f.get("asked_at", 0)) >= STUCK_S
 
     # ---- the crew's messages, as OSG Multi records: each side acts on what it reads there ---------
     def tell(self, actor, kind, message, answers=()):
@@ -940,13 +947,14 @@ class Pilot(Crew):
         history, done = [], set()
         with self.paused():
             try:
-                for step in range(5):
-                    last = step == 4
+                for step in range(8):
+                    last = step == 7
                     schema = {"type": "object", "required": ["tool", "args"], "properties": {
                         "tool": {"type": "string", "enum": ["answer"] if last else tools},
                         "args": answer if last else {"type": "object"}}}
                     self.stats["granite"] += 1
-                    text = self.llm(task + "".join(history) + ("\nAnswer now." if last else ""), 260, False, schema)
+                    text = self.llm(task + "".join(history) + ("\nAnswer now." if last else ""), planning.THINK + 500,
+                                    True, schema)
                     reply = json.loads(text)
                     tool, args = reply["tool"], reply.get("args") or {}
                     if tool == "answer":
@@ -955,10 +963,13 @@ class Pilot(Crew):
                     result = "You already called this. Change the arguments or answer." if mark in done else \
                         self.use(tool, args, obs)
                     done.add(mark)
-                    history.append(f"\nYou called {tool} {json.dumps(args)[:200]}\nResult: "
-                                   f"{json.dumps(result, default=str)[:700]}")
+                    history.append(f"\nYou called {tool} {planning.cut(json.dumps(args), 600)}\nResult: "
+                                   f"{planning.cut(json.dumps(result, default=str), 3000)}")
             except Exception as e:
                 self.log({"system2_error": repr(e)})
+            finally:
+                if self.flight:
+                    self.flight["asked_at"] = time.time()      # the wait is counted from the answer
         return None
 
     def use(self, tool, args, obs):
@@ -972,7 +983,7 @@ class Pilot(Crew):
             elif tool == "search_osg":
                 r = self.osg.ask({"op": "search", "kind": str(args.get("kind", "lesson")),
                                   "query": str(args.get("query", "")), "n": 3})
-                result = [h["text"][:300] for h in r.get("items", [])]
+                result = [planning.cut(h["text"], 900) for h in r.get("items", [])]
             elif tool == "finishing_burn":
                 result = self.finishing_from("commander", obs)
             elif tool == "compute_schema":
@@ -1034,7 +1045,7 @@ class Pilot(Crew):
             try:
                 self.stats["granite"] += 1
                 lesson = self.llm(f"A {report}\nIn one sentence: what should the crew remember for the next flight?",
-                                  90, False).strip()[:240]
+                                  planning.THINK + 120, True).strip()[:240]
                 if len(lesson) >= 25:
                     self.keep("commander", "lesson", f"Flight {self.stats['flights']} ended '{why}'. {lesson}")
             except Exception as e:

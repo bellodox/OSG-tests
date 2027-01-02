@@ -30,6 +30,8 @@ keeps the controls where they were set. Time acceleration is refused with an eng
 
 ## The flight plan (`crew/planning.py`)
 The flight manual opens with a short briefing for this ship (take-off on the hover engine, then to orbit and to the Moon). Granite gets it with every planning and advice call.
+Granite thinks in every planning, advice and lesson call (up to 2048 thinking tokens, several minutes each on the runner; the
+simulator is paused for up to an hour). A flight with no progress for 5 minutes, on the pad too, asks Granite by itself.
 
 Before the first flight Granite reads what OSG holds (manuals, documents, lessons), writes steps (controls to hold and
 the instrument reading that ends each), and improves them one change at a time. Every change is rehearsed with OSG
@@ -72,7 +74,7 @@ Workflow `orbit-run` starts on a change to `trigger` on branch `orbit-test`, or 
 | `empty records` | start with nothing flown stored; records go to `results/run-<id>/data`, `data/` stays as it is |
 | `start date MJD <day>` | the same start on another date |
 
-The pilot may ask the commander once per situation and once per flight; after 5 minutes without progress she may ask again.
+The pilot may ask the commander once per situation and once per flight; after 5 minutes without progress the flight asks again by itself.
 
 Progress is published to `progress.txt` on branch `orbit-progress` while it runs. `results/run-<id>/` holds the summary, one line per flight
 (`flights.jsonl`), every call of all layers (`calls-*.jsonl.gz`), telemetry and the replay (`replay.tar.gz`: copy its
