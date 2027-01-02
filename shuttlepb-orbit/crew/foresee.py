@@ -189,15 +189,24 @@ def fly(call, start, spec, seconds, factors=None, ceiling=1e6, air=True):
         th = math.radians(nose)
         ax, ay = main_n * math.cos(th) * side - hover_n * math.sin(th), main_n * math.sin(th) + hover_n * math.cos(th)
         thrust, angle = (main_n, None) if along else (math.hypot(ax, ay), math.atan2(ay, ax))
+        if along and math.hypot(vr, vt) < 3 * main_n / mass * step + 1:
+            # the engine can take away all the speed within this step: "along the path" has no meaning then,
+            # and the series would diverge. The nose stays where the path points at the start of the step.
+            angle = math.atan2(vr, vt) + (math.pi if sign < 0 else 0)
         if swing is not None:
             ax, ay = main_n * float(swing[0]), main_n * float(swing[1])
             thrust, angle = math.hypot(ax, ay), math.atan2(ay, ax)
         if h < 90000 and air:
             push = air_push(h, vr, vt, spin, thrust, angle, sign, nose, mass, burn, step, factors or {})
         r, w = series(P.RE + h, vr, vt, thrust, angle, sign, mass, burn, push)
-        h = solve(call, [r[0] - P.RE, *r[1:]], step)
-        vr = solve(call, [(k + 1) * c for k, c in enumerate(r[1:])], step)
-        vt = solve(call, w, step)
+        try:
+            h = solve(call, [r[0] - P.RE, *r[1:]], step)
+            vr = solve(call, [(k + 1) * c for k, c in enumerate(r[1:])], step)
+            vt = solve(call, w, step)
+        except (KeyError, ValueError, OverflowError):   # OSG Compute takes no such numbers
+            return None
+        if not (abs(h) < 1e9 and abs(vr) < 1e5 and abs(vt) < 1e5):
+            return None                                 # a series that diverged: not a forecast
         fuel = max(0.0, fuel - burn * step)
         t += step
         if h < 0:

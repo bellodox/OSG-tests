@@ -23,6 +23,24 @@ def met(step, readings, seconds):
     return value > step["value"] if step["is"] == "above" else value < step["value"]
 
 
+def short(step):
+    return f"{step['action']} until {step['until']} {step['is']} {step['value']:g}"
+
+
+def changed(steps, edit):
+    """The plan with one step replaced, put in before, or removed."""
+    i, out = int(edit["number"]) - 1, [dict(s) for s in steps]
+    if edit["change"] == "insert_before":
+        out.insert(max(0, min(i, len(out))), edit["step"])
+    elif not 0 <= i < len(out):
+        return out
+    elif edit["change"] == "remove":
+        del out[i]
+    else:
+        out[i] = edit["step"]
+    return out
+
+
 def said(step, number, of):
     return (f"Plan step {number}/{of}: {step['do']}: {step['action']} until {step['until']} {step['is']} "
             f"{step['value']:g}.")
@@ -78,36 +96,52 @@ class Planner:
                             "until": s["until"], "is": s["is"], "value": float(s["value"])})
         return out
 
-    def draft(self, why, tries, budget_s):
-        """Plans written and rehearsed until one reaches the goal or the tries are used. Returns the best."""
-        schema = {"type": "object", "required": ["steps"], "properties": {"steps": {
-            "type": "array", "minItems": 1, "maxItems": 8, "items": {
-                "type": "object", "required": ["do", "action", "until", "is", "value"], "properties": {
-                    "do": {"type": "string", "maxLength": 80}, "action": {"type": "string", "enum": list(self.actions)},
-                    "until": {"type": "string", "enum": self.instruments},
-                    "is": {"type": "string", "enum": ["above", "below"]}, "value": {"type": "number"}}}}}}
+    def draft(self, why, tries, budget_s, base=None):
+        """A whole plan if there is none to start from; then one step of the best one changed at a time, every
+        change rehearsed. Returns the best plan written here."""
+        step = {"type": "object", "required": ["do", "action", "until", "is", "value"], "properties": {
+            "do": {"type": "string", "maxLength": 80}, "action": {"type": "string", "enum": list(self.actions)},
+            "until": {"type": "string", "enum": self.instruments},
+            "is": {"type": "string", "enum": ["above", "below"]}, "value": {"type": "number"}}}
+        whole = {"type": "object", "required": ["steps"], "properties": {"steps": {
+            "type": "array", "minItems": 1, "maxItems": 8, "items": step}}}
+        one = {"type": "object", "required": ["number", "change", "step"], "properties": {
+            "number": {"type": "integer", "minimum": 1, "maximum": 9},
+            "change": {"type": "string", "enum": ["replace", "insert_before", "remove"]}, "step": step}}
         actions = "\n".join(f"{n}: {d}" for n, d in self.actions.items())
         task = (f"{self.reading}\nGOAL: {self.goal}\nACTIONS:\n{actions}\nINSTRUMENTS: {', '.join(self.instruments)}\n"
                 f"{why}")
-        best, history, began = None, "", time.time()
+        best, tried, began = None, [], time.time()
         for n in range(tries):
             if n and time.time() - began > budget_s:
                 break
+            edit = None
             try:
-                steps = self.clean(self.ask(task + history + "\nWrite the plan.", schema, 600)["steps"])
-                if not steps:
+                if base is None:
+                    steps = self.clean(self.ask(task + "\nWrite the plan.", whole, 600)["steps"])
+                else:
+                    numbered = "\n".join(f"{i + 1}. {short(s)}" for i, s in enumerate(base[0]))
+                    edit = self.ask(f"{task}\nYOUR BEST PLAN SO FAR:\n{numbered}\nREHEARSED WITH OSG COMPUTE: {base[1]['text']}\n"
+                                    + (f"Changes already tried that did not help: {'; '.join(tried[-8:])}\n" if tried else "")
+                                    + "Change ONE step, where the rehearsal shows it goes wrong: its number; replace it, "
+                                    "put a step in before it (one past the last adds at the end), or remove it; and the step.",
+                                    one, 200)
+                    steps = self.clean(changed(base[0], edit))
+                if not steps or (base and steps == base[0]):
                     continue
                 result = self.rehearse(steps)
             except Exception as e:                      # a failed draft must not end the flight
                 self.log({"plan_error": repr(e)[:200]})
                 continue
-            self.record("compute", "plan_rehearsal", "commander", {"steps": steps}, result)
+            self.record("compute", "plan_rehearsal", "commander", {"steps": steps, "change": edit}, result)
             if best is None or result["score"] > best[1]["score"]:
                 best = (steps, result)
+            if base is None or result["score"] >= base[1]["score"]:
+                base = (steps, result)
+            elif edit:
+                tried.append(f"{edit['change']} {edit['number']} {short(edit['step'])} ({result['score']:.2f})")
             if result["score"] >= 1:
                 break
-            history = (f"\nYour plan {json.dumps(steps)} was rehearsed with OSG Compute: {result['text']}. "
-                       "Write a better one.")
         return best
 
     def adopt(self, best, after):
@@ -130,7 +164,7 @@ class Planner:
             self.reading = self.read()
             why = f"NOW: {now}\n" + (f"An earlier plan in memory: {json.dumps(earlier[-1]['steps'])}; its rehearsal: "
                                      f"{earlier[-1]['rehearsal']}\n" if earlier else "")
-            best = self.draft(why, 3, 420)
+            best = self.draft(why, 16, 420)
             if best:
                 self.adopt(best, "reading")
         except Exception as e:                          # System 1 then flies without a plan
@@ -143,7 +177,7 @@ class Planner:
         self.failed += 1
         try:
             best = self.draft(f"The plan {json.dumps(self.steps)} was flown and failed: {report}\n"
-                              "Change what made it fail.", 2, 150)
+                              "Change what made it fail.", 8, 240, (self.steps, {"score": self.score, "text": self.text}))
             # a revision that rehearses worse replaces the plan only after it has failed several times
             if best and (best[1]["score"] >= self.score - 0.05 or self.failed >= 3):
                 self.adopt(best, report[:300])

@@ -10,13 +10,16 @@ periapsis of at least 200 km with engines off, within 6 hours of wall-clock time
 ## The flight plan (`crew/planning.py`), in both parts and for any goal
 1. Before the first flight System 2 (Granite) asks OSG Multi what it wants to know (GraphRAG over manuals, documents
    and lessons), reads the flight manual and writes a plan: steps, each an action and the instrument reading that ends it.
-2. OSG Compute rehearses the plan before it is flown and Granite gets the result, up to three drafts. Part 1: the
-   whole flight from the pad, as a chain of forecasts. Part 2: the first burn, searched with the burn that follows it.
-   The best draft is kept in OSG Multi (`flight_plan`, and a graph record).
-3. System 1 reads the current step with every decision; the step's action is marked PLAN among the options. It still
-   chooses for itself.
-4. After a failed flight Granite revises the plan and the revision is rehearsed. One that rehearses worse replaces the
-   plan only after three failed flights.
+2. OSG Compute rehearses the plan before it is flown and reports what every step did. Granite then changes one step
+   of its best plan at a time, each change rehearsed (up to 16 before the first flight, 8 after a failed one). Part 1:
+   the whole flight from the pad, as a chain of forecasts. Part 2: the first burn, searched with the burn that follows
+   it. The best plan is kept in OSG Multi (`flight_plan`, and a graph record).
+3. Part 1: the plan step's action is flown while the instruments allow it. Before flying on, OSG Compute forecasts it
+   two minutes ahead; if it ends the flight (ground, fall, height limit, peak over the goal, empty tanks) System 1
+   chooses instead, and is told the step is failing. Without a plan, or once it is flown, System 1 chooses.
+4. After a failed flight Granite gets where every step ended or was left, and revises. A revision that rehearses worse
+   replaces the plan only after three failed flights.
+5. A flight that ends badly is worth 0.3 of what its states had reached, so its actions are not learned as good ones.
 
 Forecasts: Part 1 one minute ahead for each action compared; Part 2 where coasting leads at every decision. Granite
 reads the manual and excerpts it asked for, not all of the simulator manual. `planning.py` names no body or manoeuvre;
@@ -37,7 +40,7 @@ The simulator waits while the crew decides, and practice flights restart from sa
 |---|---|
 | System 0, body | The plugin holds engines and nose every physics step and reports the state |
 | System 1, reflex | The state is read every half second and put into a coarse cell (height, climb, east speed, peak, low side). A proven action for the cell is flown at once |
-| System 1, judgement | In a new or disputed cell Laya picks. She sees every control setting, in random order, six at a time, and the picks meet in a last question with an OSG Compute forecast for each. Her pick is drawn by her own probabilities. No code ranks the options or adds to them |
+| System 1, judgement | In a new or disputed cell, where no plan step holds (none, used up, or failing), Laya picks. She sees every control setting, in random order, six at a time, and the picks meet in a last question with an OSG Compute forecast for each. Her pick is drawn by her own probabilities. No code ranks the options or adds to them |
 | System 2, brain | Between decisions of training flights, Granite may run forecasts, search OSG and call OSG Compute. An answer that its forecast rates worse is not taken |
 
 - **Controls:** hover, main engine, nose -8 to 80 degrees, heading 80 to 100, every autopilot button (killrot, level, prograde, retrograde, normal, antinormal, hold altitude), coast, and waiting on the pad with time acceleration. Not used: the small translation thrusters.
