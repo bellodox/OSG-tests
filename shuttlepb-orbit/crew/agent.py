@@ -63,8 +63,8 @@ class System1:
         kept += [r for r in rows if not r["state"].endswith("What now?")][-200:]
         self.stored.write_text("".join(json.dumps(r) + "\n" for r in kept))
 
-    def train(self, wait=False):
-        """Train beside the flying; take the new layers over when ready."""
+    def train(self, wait=False, now=False):
+        """Train beside the flying; take the new layers over when ready. now: do not wait for a full batch."""
         if self.training:
             process, out, began = self.training
             if wait:
@@ -80,7 +80,7 @@ class System1:
             if process.returncode == 0:
                 self.model = self.laya.load(str(out))
                 self.trainings += 1
-        if wait or self.new < self.train_after or len(self.rows) < 20:
+        if not self.new or not (wait or now) and self.new < self.train_after or len(self.rows) < 20:
             return
         self.new = 0
         self.save()
@@ -96,6 +96,8 @@ class System1:
                                    env={**os.environ, "OMP_NUM_THREADS": "1"})
         self.training = (process, out, time.time())
         self.record("system1", "training_started", "harness", {"examples": len(self.rows)}, str(out))
+        if wait:                                         # the run is ending: finish this one too
+            self.train(wait=True)
 
 
 def _tool(name, description, properties, required=()):

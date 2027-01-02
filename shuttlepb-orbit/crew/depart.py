@@ -219,18 +219,23 @@ def main():
         say({"system1": choice, "state": state_text(f), "values": {o: round(value[o], 2) for o in value}})
         return {"choice": choice, "q": q, "sit": sit_of(f), "score": score(f)}
 
+    def keep(d, gain):
+        """One choice and what it led to: into OSG, and into System 1 if it made a difference either way."""
+        memory.note("laya", "cases", json.dumps({"burn": "choice", "sit": d["sit"], "run": a.run,
+                    "cases": [{"choice": d["choice"], "gain": gain}]}, separators=(",", ":")))
+        if d["q"] and abs(gain) > R["same_gain"]:
+            mind.learned(d["q"], {d["choice"]: gain > 0})
+
     def judge(f):
         """The last choice has had its effect: what it gained is kept, and System 1 learns from it."""
         d, flight["decision"] = flight["decision"], None
         if not d:
             return
         gain = round(d["score"] - score(f), 3)
-        memory.note("laya", "cases", json.dumps({"burn": "choice", "sit": d["sit"], "run": a.run,
-                    "cases": [{"choice": d["choice"], "gain": gain}]}, separators=(",", ":")))
-        if d["q"]:
-            flight["chosen"].append((d["q"], d["choice"]))
-            mind.learned(d["q"], {d["choice"]: gain > 0})
-            mind.train()
+        keep(d, gain)
+        if gain >= -R["same_gain"]:                          # it did no harm: credited again if the flight succeeds
+            flight["chosen"].append(d)
+        mind.train()
 
     # ---- rehearsal ----
     def rehearsal(kind, state, t, fuel, lead):
@@ -456,8 +461,11 @@ def main():
         obs = sim.obs
         judge({**facts_of(obs), **({} if ok else {"moon_orbit": 0, "pass_km": 1e6})})
         sim.store_path(memory)
-        for q, choice in flight["chosen"] if ok else []:    # the flight reached the goal: all its choices were good
-            mind.learned(q, {choice: True})
+        if ok:                                               # the goal was reached: what led there gets the credit
+            end = score(facts_of(obs))
+            for d in flight["chosen"]:
+                keep(d, round(d["score"] - end, 3))
+        mind.train(now=True)                                 # every flight is learned from, failed ones too
         mind.save()
         wall, sim_t = flight["began"]
         took = {"crew_s": round(time.time() - wall), "ship_h": round((obs["t"] - (sim_t or obs["t"])) / 3600, 2),
@@ -531,6 +539,7 @@ def main():
             if man:
                 return take(man)
             say({"no_burn_found": kind})
+            flight["decision"] = None                        # nothing was flown: there is no effect to judge
         span = min(T["reassess_h"] * 3600, max(60.0, T["coast_share"] * facts["pass_in_s"]))
         flight["until"], flight["phase"] = sim.obs["t"] + span, "coast"
         return None
@@ -574,6 +583,7 @@ def main():
             mode = moon.MODES[man["direction"]]
             if left < -T["min_wait_s"]:                              # the start was missed: choose again from here
                 say({"start_missed_by_s": round(-left)})
+                flight["decision"] = None                    # the burn was not flown: not judged
                 flight["phase"] = "free"
                 return command(sim.seq, 0.2)
             if left > T["warp_100_above_s"]:

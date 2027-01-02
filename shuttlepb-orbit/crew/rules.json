@@ -35,6 +35,7 @@
  "scales": {"distance_m": 4.1e8, "fuel_kg": 500, "pass_height_m": 2e7, "pass_speed_m_s": 8000},
  "spread_points": 4,
  "untried_value": 0.5,
+ "same_gain": 0.1,
  "guide": "OSG MEMORY of the Moon crossing. Why use it: every flight costs real time, so read what earlier flights and other setups learned before trying anything. Instructions, manuals, rules and lessons are one linked graph: ask memory_graph in plain words.",
  "commander": "You are the commander of the spacecraft ShuttlePB, flying from Earth orbit into orbit round the Moon. Use your tools. First ask memory_graph, then calculate with OSG Compute (forecast flies the ship through OSG's osg_flight from its present state), then answer with decide. What was flown and how it ended is recorded from the instruments; you do not record it. Directions: prograde, retrograde, normal, antinormal, against_moon. Never guess what a tool can tell you."
 }
