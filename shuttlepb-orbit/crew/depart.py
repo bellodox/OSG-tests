@@ -110,7 +110,7 @@ def main():
         """The commander's own hands on the controls."""
         sim.send(command(sim.seq, min(600.0, max(0.1, float(c.get("seconds", 1)))), main=float(c.get("main", 0)),
                          mode=int(c.get("mode", 0)), hover=float(c.get("hover", 0)),
-                         rcs=tuple(float(c.get(k, 0)) for k in ("rcs_forward", "rcs_up", "rcs_right"))))
+                         rcs=tuple(float(c.get(k, 0)) for k in ("rcs_forward", "rcs_up", "rcs_right")), live=0))
         return sim.read()
 
     commander = System2(a.llm, memory, compute, record, log, R, fly_by_hand, say)
@@ -127,11 +127,21 @@ def main():
         k = KINDS[kind]
         return (v[0], *(min(k["high"][i], max(k["low"][i], v[i + 1])) for i in (0, 1)))
 
+    held_s = [0.0]                                      # time System 2 took with the simulator held
+
+    def hold():
+        """System 2 is slow: the simulator is held while it thinks. It runs on only while System 1 thinks."""
+        sim.send(command(sim.seq, 0.02, mode=0, live=0))
+        sim.read()
+
     def ask_commander(kind, why, read):
         k = KINDS[kind]
+        hold()
+        began = time.time()
         answer = commander.command(
             f"{why} Choose the {kind} burn: {k['means']}; x from {k['low'][0]:g} to {k['high'][0]:g}, dv from "
             f"{k['low'][1]:g} to {k['high'][1]:g}. System 1 read this in OSG memory: {json.dumps(read)[:900]}", sim.obs)
+        held_s[0] += time.time() - began
         return limited(kind, answer) if answer and answer[0] in moon.MODES else None
 
     def situation(kind, state, fuel):
@@ -319,7 +329,9 @@ def main():
             if not batch and not ahead and (best is None or dry >= LIMIT["stuck"]):
                 why_now = why or ("Nothing in memory to start from." if best is None else
                                   f"{LIMIT['stuck']} rehearsals brought no gain. Best: {best[3]} with {best[1]}.")
+                was = held_s[0]
                 v, dry = ask_commander(kind, why_now, read), 0
+                stop += held_s[0] - was                     # no simulator time passed
                 batch = [(v, "granite", "", "", None)] if v else []
             if not batch and best is not None:
                 may_ask = dry >= LIMIT["ask_after"] and not asked and not ahead
@@ -327,7 +339,9 @@ def main():
                 for i, (v, who, change, size, q) in enumerate(batch):
                     if v is None:                                   # System 1 escalates
                         asked = True
+                        was = held_s[0]
                         v = ask_commander(kind, f"System 1 escalates. Best: {best[3]} with {best[1]}.", read)
+                        stop += held_s[0] - was
                         batch[i] = (v, who, change, size, q)
                 batch = [b for b in batch if b[0] is not None]
             if not batch:
