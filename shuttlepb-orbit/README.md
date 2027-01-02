@@ -225,6 +225,10 @@ burn and System 2 answers; System 1 orders a burn, System 0 acknowledges it, fli
 instruments showed (or that the start was missed). Replies are linked to what they answer. Every message is kept, and
 System 2 can replay earlier runs' talk. System 0's engine timing and steering stay direct.
 
+**System 1 checks System 2:** every burn Granite answers with, and every burn it claims in a finding, is rehearsed in
+OSG Compute, and the verdict (confirmed, confirmed without braking, refuted or unchecked) is sent back over the radio
+and stored with the finding. Only the burn is checked: the rest of a finding's text stays an unchecked hypothesis.
+
 **What OSG does:** OSG Compute (`osg_mission`, Compute.20) rehearses each burn (start time, burn, result), forecasts,
 scores and lists the next burns to try. OSG Multi holds the rules, including how each kind of burn is started and judged and how a flight can end
 in failure. System 1 reads the lessons GraphRAG finds. The harness keeps the search, the flight steps and the commands

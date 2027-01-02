@@ -100,7 +100,9 @@ const VERBS = [       // every field is a symbol; the first is always the time i
   ['order', 6, 'orders a {1} burn: {2}, x {3}, dv {4}, start at {5} s'],
   ['ack', 3, 'takes the {2} order'],
   ['result', 6, 'flew the {2} burn; aim reached: {3} (1 yes, 0 no); {4} / {5} km'],
-  ['missed', 4, 'did not fly the {2} burn: found {3} s after its start']
+  ['missed', 4, 'did not fly the {2} burn: found {3} s after its start'],
+  ['claim', 6, 'claims a {1} burn: {2}, x {3}, dv {4} ({5})'],
+  ['verdict', 8, 'checked the {3} claim {4} x {5} dv {6}: {2}; score {7} (0 reaches the aim)']
 ];
 let channels = null;
 const heard = {};

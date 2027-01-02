@@ -152,12 +152,14 @@ def main():
             try:
                 call = [m for m in memory.hear("system2", "ask") if m["elementId"] == asked["elementId"]][0]
                 told = [m["plain"] for m in memory.hear("system2", "result", "missed")[-3:]]
+                checked = [m["plain"] for m in memory.hear("system2", "verdict")[-3:]]
                 wanted = call["fields"][0]
                 k = KINDS[wanted]
                 found = memory.graphrag(f"{wanted} burn. {call['plain']}", 700)
                 question = (f"System 1 {call['plain']}. Choose the {wanted} burn: {k['means']}; x from {k['low'][0]:g} "
                             f"to {k['high'][0]:g}, dv from {k['low'][1]:g} to {k['high'][1]:g}. "
                             + (f"System 0 reported: {'; '.join(told)}. " if told else "")
+                            + (f"System 1 {'; '.join(checked)}. " if checked else "")
                             + f"OSG memory: {json.dumps(found)[:900]}")
                 answer = commander.command(question, obs)
                 if answer and answer[0] in moon.MODES:
@@ -176,8 +178,19 @@ def main():
         """The burn System 2 sent back over the radio for this question, if it sent one."""
         for m in memory.hear("system1", "answer", "noanswer"):
             if m["fields"][0] == asked and m["verb"] == "answer":
-                return (m["fields"][1], float(m["fields"][2]), float(m["fields"][3]))
+                return (m["fields"][1], float(m["fields"][2]), float(m["fields"][3])), m
         return None
+
+    # ---- System 1 checks what System 2 claims ----
+    def tell(about, kind, works, score=None, braking=False):
+        """System 1's verdict on a claim System 2 sent, linked to it. OSG Compute's score 0 means the aim is reached;
+        score None: it could not be rehearsed."""
+        outcome = "unchecked" if score is None else "refuted" if (score == 0) != works else \
+            "confirmed-without-braking" if works and KINDS[kind].get("then") and not braking else "confirmed"
+        memory.say("system1", "verdict", [about["elementId"], outcome, kind, *about["fields"][1:4],
+                   "-" if score is None else f"{score:.3f}"],
+                   [{"elementId": about["elementId"], "version": about["version"]}])
+        return outcome
 
     def situation(kind, state, fuel):
         """What a burn is chosen in, as OSG Compute gives it: used to find similar cases in OSG Multi."""
@@ -281,6 +294,26 @@ def main():
             return made
         return run
 
+    def claim_check(obs, kind, direction, x, dv, works):
+        """System 2 says a burn reaches its aim, or does not. System 1 rehearses it in OSG Compute from where the ship
+        is now. Returns the verdict and what Compute found."""
+        v = (direction, x, dv)
+        if kind not in KINDS or direction not in moon.MODES:
+            return "unchecked, no such burn"
+        said = memory.say("system2", "claim", [kind, direction, f"{x:.4f}", f"{dv:.4f}", "works" if works else "fails"])
+        heard = [m for m in memory.hear("system1", "claim") if m["elementId"] == said["elementId"]][0]
+        f = facts_of(obs)
+        if limited(kind, v) != v:
+            why = "outside the allowed x and dv"
+        elif not all(low <= f[n] <= high for n, (low, high) in KINDS[kind]["when"].items()):
+            why = "that burn cannot be made from here"
+        else:
+            res = rehearsal(kind, moon.state_of(obs), obs["t"], obs["fuel_kg"], T["lead_s"])(v)
+            return f"{tell(heard, kind, works, res['score'])} by OSG Compute ({res['text']})"
+        return f"{tell(heard, kind, works)}, {why}"
+
+    commander.check = claim_check
+
     def proposals(kind, best, last, tried, repeat, scale, may_ask, found, seen):
         """System 1: the next burns to rehearse, from the moves OSG holds. Returns [(burn, by, change, size, asked)]."""
         k, batch = KINDS[kind], []
@@ -356,6 +389,7 @@ def main():
         quick = bool(known) and not ahead
         run = rehearsal(kind, state, t, fuel, T["ready_s"] if quick else lead)
         pending = None                  # (System 2's thought, then the slot its answer fills)
+        claimed = None                  # (System 2's burn, the message it came in) until System 1 has checked it
         while not done and not enough.is_set() and (pending or time.time() < stop):
             if count >= LIMIT[kind]:
                 break
@@ -366,15 +400,16 @@ def main():
             if pending and pending[0].done():
                 thought, *slot = pending
                 (asked_id, took), pending = thought.result(), None
-                v = answer_to(asked_id)
+                answer = answer_to(asked_id)
                 stop += took                                # no simulator time passed
                 if moved[0]:                                # it flew: search again from where the ship is now
                     moved[0], obs = False, sim.obs
                     state, t, fuel = moon.state_of(obs), obs["t"], obs["fuel_kg"]
                     run, sit = rehearsal(kind, state, t, fuel, lead), situation(kind, state, fuel)
                     known, best, tried, quick = [], None, set(), False
-                if v:
-                    batch.insert(0, (v, *slot))
+                if answer:
+                    claimed = answer
+                    batch.insert(0, (claimed[0], *slot))
             if not batch and not learned and not pending and not ahead and (best is None or dry >= LIMIT["stuck"]):
                 why_now = "nothing-known" if best is None else "no-gain"
                 pending, dry = (ask_commander(kind, why_now, facts, best), "granite", "", "", None), 0
@@ -405,6 +440,9 @@ def main():
                         score, text = 200.0, text + f", no {then} found"
                 elif then and score == 0:
                     text += f", {then} not checked"
+                if claimed and v is claimed[0]:         # System 1's verdict on System 2's answer
+                    tell(claimed[1], kind, True, res["score"], bool(braking))
+                    claimed = None
                 better = best is None or score < best[0]
                 for question, choice in q or ():
                     entry = good.setdefault(question["a"]["instructions"], (question, {}))[1]
@@ -434,7 +472,11 @@ def main():
                 done, known = False, []                     # found too late to turn the ship: search instead
         if pending:                     # the search is over: System 2 stops at its next step, then the ship is ours
             commander.quit.set()
-            pending[0].result()
+            late = answer_to(pending[0].result()[0])
+            if late:                    # it answered after the search ended: still checked
+                now = sim.obs
+                check = rehearsal(kind, moon.state_of(now), now["t"], now["fuel_kg"], T["lead_s"]) if moved[0] else run
+                tell(late[1], kind, True, check(late[0])["score"])
             if moved[0]:                # it flew after the last rehearsal: what was found no longer fits
                 best, done = None, False
         memory.note("pilot", "rehearsals", json.dumps({"burn": kind, "reached": done, "ahead": ahead, "count": count,

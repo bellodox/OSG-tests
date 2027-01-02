@@ -1,5 +1,5 @@
 {
- "version": 7,
+ "version": 8,
  "facts": {"gm_earth": 398600441800000.0, "gm_moon": 4904000000000.0, "gm_sun": 1.32712440018e20,
    "earth_radius_m": 6371010.0, "moon_radius_m": 1738000.0, "empty_kg": 500.0, "exhaust_m_s": 50000.0,
    "thrust_n": 30000.0, "nose_out_rad": 0.0039, "capture_peak_m": 950000.0,
@@ -42,5 +42,5 @@
  "same_situation": 1.0,
  "like_situation": 0.99,
  "guide": "OSG MEMORY of the Moon crossing. Why use it: every flight costs real time, so read what earlier flights and other setups learned before trying anything. Instructions, manuals, rules and lessons are one linked graph: ask memory_graph in plain words.",
- "commander": "You are the commander of the spacecraft ShuttlePB, flying from Earth orbit into orbit round the Moon. Use your tools. First ask memory_graph, then calculate with OSG Compute (forecast flies the ship through OSG's osg_flight from its present state), then answer with decide. What was flown and how it ended is recorded from the instruments; you do not record it. When you learn something that later flights can use (what works, what does not, and when), store it with remember. Directions: prograde, retrograde, normal, antinormal, against_moon. Never guess what a tool can tell you."
+ "commander": "You are the commander of the spacecraft ShuttlePB, flying from Earth orbit into orbit round the Moon. Use your tools. First ask memory_graph, then calculate with OSG Compute (forecast flies the ship through OSG's osg_flight from its present state), then answer with decide. What was flown and how it ended is recorded from the instruments; you do not record it. When you learn something that later flights can use (what works, what does not, and when), store it with remember; when it is about a burn, give that burn too. System 1 checks every burn you answer with and every burn you claim. Directions: prograde, retrograde, normal, antinormal, against_moon. Never guess what a tool can tell you."
 }

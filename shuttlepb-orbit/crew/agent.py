@@ -130,8 +130,11 @@ def tools():
           "{run, attempt, from, n} flight samples; events {n}; streams {} lists the stored flights; similar "
           "{state, n, least} past situations; replay {n} the crew's radio messages, earlier runs too.", {"op": TEXT, "args": {"type": "object"}}, ("op",)),
     _tool("remember", "Write a finding of yours into OSG Multi, for later flights and other setups: what you found, when "
-          "it holds and how you know. It is stored as your hypothesis; memory_graph finds it.",
-          {"topic": TEXT, "finding": TEXT}, ("topic", "finding")),
+          "it holds and how you know. It is stored as your hypothesis; memory_graph finds it. If it is about a burn, give "
+          "burn (its kind), direction, x, dv and works (does that burn reach its aim): System 1 rehearses it and the "
+          "verdict is stored with the finding.",
+          {"topic": TEXT, "finding": TEXT, "burn": TEXT, "direction": TEXT, "x": NUMBER, "dv": NUMBER,
+           "works": {"type": "boolean"}}, ("topic", "finding")),
     _tool("osg_schema", "Arguments of one OSG Compute tool.", {"tool": TEXT}, ("tool",)),
     _tool("osg_call", "Run one OSG Compute tool.", {"tool": TEXT, "args": {"type": "object"}}, ("tool", "args")),
     _tool("forecast", "Rehearse one burn with OSG Compute from the present state.",
@@ -150,6 +153,7 @@ class System2:
     def __init__(self, llm, memory, compute, record, log, rules, fly, say):
         self.llm, self.memory, self.compute, self.record, self.log = llm, memory, compute, record, log
         self.fly, self.say, self.obs, self.calls = fly, say, None, 0
+        self.check = None                   # System 1's check of a claimed burn
         self.tools, self.quit = tools(), threading.Event()
         self.system = rules["commander"] + "\nOSG Compute tools (osg_schema gives a tool's arguments, osg_call runs it):\n" + \
             "\n".join(f"{n}: {t.get('description', '')[:120]}" for n, t in compute.tools.items())
@@ -166,9 +170,18 @@ class System2:
             topic, finding = str(args["topic"]).strip()[:200], str(args["finding"]).strip()[:1500]
             if not topic or not finding:
                 return {"error": "topic and finding are needed"}
-            r = self.memory.note("granite", "lesson", f"Granite (System 2), hypothesis: {finding}", "open",
-                                 f"System 2 finding: {topic}")
-            return {"stored": r["ok"]}
+            checked = "not checked: no burn given to rehearse"
+            if args.get("burn"):
+                try:
+                    claim = (str(args["burn"]), str(args["direction"]), float(args["x"]), float(args["dv"]),
+                             str(args.get("works", True)).lower() != "false")
+                    checked = (f"{claim[0]} burn {claim[1]} x {claim[2]:g} dv {claim[3]:g}, said to "
+                               f"{'work' if claim[4] else 'fail'}: {self.check(self.obs, *claim)}")
+                except Exception as e:
+                    checked = f"not checked: {str(e)[:150]}"
+            r = self.memory.note("granite", "lesson", f"Granite (System 2), hypothesis. System 1 check: {checked}. "
+                                 f"Finding: {finding}", "open", f"System 2 finding: {topic}")
+            return {"stored": r["ok"], "system1_check": checked}
         if name == "osg_schema":
             return self.compute("schema", {"name": args["tool"]})
         if name == "osg_call":
@@ -205,7 +218,9 @@ class System2:
             self.record("system2", "granite", "commander", {"messages": messages[1:]}, reply,
                              round(time.time() - began, 1))
             calls_made = reply.get("tool_calls") or []
-            if not calls_made or self.quit.is_set():
+            if self.quit.is_set():          # the search is over: an answer given now is still taken, to be checked
+                calls_made = [c for c in calls_made if c["function"]["name"] == "decide"]
+            if not calls_made:
                 return None
             messages.append(reply)
             for c in calls_made:
