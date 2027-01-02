@@ -13,6 +13,7 @@ import os
 import compute5
 import compute6
 import flight
+import mission
 import proof_tasks
 import proof_tools
 
@@ -266,6 +267,12 @@ VEC=array(number(-1e18,1e18),3,3)
 SCHEMAS['osg_flight']=obj({'bodies':array(obj({'gm':number(1.0,1e30),'r':VEC,'v':VEC},('gm',)),1,8),'vessel':obj({'r':VEC,'v':VEC},('r','v')),'seconds':number(0,3e7),'burn':obj({'dv_m_s':number(0,1e5),'mass_kg':number(1e-3,1e9),'thrust_n':number(1e-3,1e12),'exhaust_m_s':number(1,3e8),'direction':enum('prograde','retrograde','normal','antinormal','against_body'),'body':sint(0,7),'nose_out_rad':number(-0.5,0.5)},('dv_m_s','mass_kg','thrust_n','exhaust_m_s','direction')),'watch':obj({'body':sint(1,7),'radius_m':number(0,1e10),'capture_peak_m':number(0,1e10)},('body','radius_m')),'stop_past':{'type':'boolean'},'budget':BUDGET},('bodies','vessel','seconds'))
 DESCRIPTIONS['osg_flight']='Fly one vessel under the gravity of point masses (first body is the origin), with an optional engine burn first. Returns the end state, and for a watched body its angle ahead, the closest pass, the braking needed there to stay, and the orbit round it. Floating point Taylor integration with a hash receipt, not an exact proof.'
 
+_F=SCHEMAS['osg_flight']['properties']
+SYSTEM=obj({'bodies':_F['bodies'],'vessel':_F['vessel'],'watch':_F['watch']},('bodies','vessel','watch'))
+PUSH=obj({'dv_m_s':number(0,1e5),'mass_kg':number(1e-3,1e9),'thrust_n':number(1e-3,1e12),'exhaust_m_s':number(1,3e8),'direction':enum('prograde','retrograde','normal','antinormal','against_target'),'nose_out_rad':number(-0.5,0.5)},('dv_m_s','mass_kg','thrust_n','exhaust_m_s','direction'))
+SCHEMAS['osg_mission']=obj({'op':enum('score','forecast','rehearse'),'values':{'type':'object'},'bands':array({'type':'object'},0,16),'rules':{'type':'object'},'system':SYSTEM,'burn':PUSH,'start':obj({'mode':enum('angle','before_pass','after_lead'),'x':number(),'lead_s':number(0,3e7),'min_s':number(0,3e7),'pass_in_s':number(0,3e7)},('mode','x','lead_s','min_s')),'judge':enum('pass','orbit'),'about_target':{'type':'boolean'},'near_m':number(0,1e12),'wait_s':number(0,3e7),'horizon_s':number(0,3e7),'not_held':number(),'too_early':number(),'budget':BUDGET},('op',))
+DESCRIPTIONS['osg_mission']='Mission calculations on osg_flight: score values against goal bands; forecast (wait, optional burn, coast: closest pass, braking needed, orbit round the target); rehearse one burn (start time, burn, result and score). Floating point, not an exact proof.'
+
 def validate(schema,value):
     """Strict subset of JSON Schema used above; reject unknown types and fields."""
     if 'oneOf' in schema:
@@ -410,6 +417,7 @@ class Service:
         if name=='osg_proof_task':return proof_tasks.task(a,b)
         if name=='osg_cert_check':return self.proof.cert_check(a,b)
         if name=='osg_flight':return flight.run(a,b)
+        if name=='osg_mission':return mission.run(a,b)
         if name=='osg_lean_graph':return self.proof.lean_graph(a,b)
         if name=='osg_proof_ledger':return self.proof.proof_ledger(a,b)
         if name=='osg_mathlib_find':

@@ -1,0 +1,124 @@
+# Copyright 2026 Vlad Bellomorski
+# SPDX-License-Identifier: Apache-2.0
+"""Mission calculations on top of flight.py (Compute.19): score against goal bands, forecast, rehearsal of one burn.
+
+A `system` is what osg_flight takes: the bodies (the first is the origin, the second the target), the vessel and the
+watch. Floating point, as flight.py is; not an exact proof."""
+from __future__ import annotations
+import hashlib
+import json
+import math
+from collections import OrderedDict
+
+import flight
+from engine import req
+
+VERSION = 'mission-1'
+ROUTES = 8
+_routes = OrderedDict()      # system -> {seconds: the system that much later}: a coast goes on from the nearest one
+
+
+def error(values, bands):
+    """How far outside the bands: 0 inside all of them."""
+    return sum(max(0.0, t.get('min', -math.inf) - values[t['field']], values[t['field']] - t.get('max', math.inf))
+               for t in bands)
+
+
+def state_score(values, rules):
+    """How far from the goal, in powers of ten: in orbit round the target is always nearer than on the way."""
+    if values['moon_orbit']:
+        return math.log10(1 + min(9e5, error(values, rules['reached'])))
+    return rules['way_offset'] + math.log10(1 + error(values, rules['on_the_way']))
+
+
+def _fly(system, seconds, b, burn=None, stop_past=False):
+    args = {**system, 'seconds': seconds, 'stop_past': stop_past}
+    if burn:
+        args['burn'] = burn
+    out = flight.run(args, b)
+    after = {**system, 'vessel': out['vessel'],
+             'bodies': [system['bodies'][0], *({**was, **now} for was, now in zip(system['bodies'][1:], out['bodies']))]}
+    return after, out
+
+
+def _later(system, seconds, b):
+    """The system `seconds` later without engine."""
+    key = hashlib.sha256(json.dumps(system, sort_keys=True).encode()).hexdigest()
+    known = _routes.setdefault(key, {0.0: system})
+    _routes.move_to_end(key)
+    while len(_routes) > ROUTES:
+        _routes.popitem(last=False)
+    start = max(t for t in list(known) if t <= seconds)
+    if seconds > start:
+        known[seconds] = _fly(known[start], seconds - start, b)[0]
+    return known[seconds]
+
+
+def _burn(system, burn, about_target):
+    """The burn as osg_flight takes it: about the target when asked or when braking against it."""
+    way, about = burn['direction'], about_target or burn['direction'] == 'against_target'
+    out = {k: burn[k] for k in ('dv_m_s', 'mass_kg', 'thrust_n', 'exhaust_m_s')}
+    out.update(direction='against_body' if way == 'against_target' else way, body=1 if about else 0)
+    if way == 'prograde' and not about:
+        out['nose_out_rad'] = burn.get('nose_out_rad', 0.0)
+    return out
+
+
+def _near(system, near_m):
+    return math.dist(system['vessel']['r'], system['bodies'][1]['r']) < near_m
+
+
+def rehearse(a, b):
+    """One burn: wait for its start, burn, and say what comes of it and how far that is from the goal."""
+    system, start, x = a['system'], a['start'], a['start']['x']
+    if start['mode'] == 'angle':                             # x: degrees the target is ahead when the burn starts
+        out = _fly(system, 0.0, b)[1]
+        angle, period = out['angle_deg'], out['period_s']
+        req(period is not None, 'No period: not in a closed orbit round the origin')
+        wait = (angle - x) % 360 / 360 * period
+        while wait < start['lead_s']:
+            wait += period
+    elif start['mode'] == 'before_pass':                     # x: seconds before the closest pass
+        wait = start['pass_in_s'] - x
+    else:                                                    # x: seconds after the crew is ready
+        wait = start['lead_s'] + x
+    if wait < start['min_s']:
+        return {'score': a['too_early'] + x, 'text': 'too early to get ready', 'wait_s': 0.0}
+    before = _later(system, wait, b)
+    about = a.get('about_target', False) or _near(before, a['near_m'])
+    after, out = _fly(before, 0.0, b, _burn(before, a['burn'], about))
+    made = {'wait_s': wait, 'burn_s': out['burn_s'], 'mass_kg': out['mass_kg'], 'after': after}
+    if a['judge'] == 'pass':
+        miss = _fly(after, a['horizon_s'], b, stop_past=True)[1]['closest']['height_m'] / 1000
+        return {**made, 'score': error({'pass_km': miss}, a['bands']), 'text': f'passes {miss:.0f} km from the Moon\'s surface'}
+    o = out['orbit']
+    low, peak = o['low_m'] / 1000, (o['peak_m'] or 0) / 1000
+    if o['ecc'] >= 1:
+        return {**made, 'score': a['not_held'] + o['excess_m_s'], 'text': f'flies past, {o["excess_m_s"]:.0f} m/s too fast to stay'}
+    return {**made, 'score': min(9e5, error({'pe_km': low, 'ap_km': peak}, a['bands'])), 'text': f'orbit {low:.0f} by {peak:.0f} km'}
+
+
+def forecast(a, b):
+    """Wait, burn if asked, and coast: where the target is now, the orbit round it, and the closest pass ahead."""
+    system = a['system']
+    if a.get('wait_s', 0) > 0:
+        system = _later(system, a['wait_s'], b)
+    burn = None
+    if 'burn' in a:
+        burn = _burn(system, a['burn'], a.get('about_target', False) or _near(system, a.get('near_m', 0.0)))
+    after, now = _fly(system, 0.0, b, burn)
+    best = _fly(after, a.get('horizon_s', 0.0), b, stop_past=True)[1]['closest']
+    return {'pass_km': best['height_m'] / 1000, 'pass_in_s': best['in_s'], 'speed_m_s': best['speed_m_s'],
+            'capture_m_s': best.get('capture_dv_m_s', 0.0), 'angle_deg': now['angle_deg'], 'period_s': now['period_s'],
+            'orbit': now['orbit'], **({'burn_s': now['burn_s'], 'mass_kg': now['mass_kg']} if burn else {})}
+
+
+def run(a, b):
+    op = a['op']
+    if op == 'score':
+        req('values' in a and ('bands' in a or 'rules' in a), 'score needs values and bands or rules')
+        out = {'error': error(a['values'], a['bands'])} if 'bands' in a else {'score': state_score(a['values'], a['rules'])}
+    else:
+        req('system' in a, f'{op} needs system')
+        out = rehearse(a, b) if op == 'rehearse' else forecast(a, b)
+    return {'status': 'computed', 'verification': 'floating point, not an exact proof', 'version': VERSION, **out}

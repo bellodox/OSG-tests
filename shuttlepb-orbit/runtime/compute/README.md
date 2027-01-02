@@ -1,5 +1,7 @@
 # OSG Compute Tools v0.4.0 — family computation engine
 
+**Compute.19:** `osg_mission` on top of `osg_flight` (Compute.18): score values against goal bands, forecast with an optional burn, rehearse one burn. Floating point, not an exact proof.
+
 **Compute.15:** [publication recovery and independent verification](../../docs/COMPUTE15.md).
 
 **Compute.14:** [native synchronization and atomic batch publication](../../docs/COMPUTE14.md).

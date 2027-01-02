@@ -5,7 +5,7 @@ direction, when it starts and how hard it is.
 
 Four kinds of burn: departure, correction (on the way, when a new forecast says the ship will miss), braking, and
 trim (in orbit round the Moon). Each is rehearsed before it is flown, several at once, every number computed by OSG
-Compute (`osg_flight`). A departure counts only if a braking burn is found for it. System 1 searches: it recalls from
+Compute (`osg_mission`). A departure counts only if a braking burn is found for it. System 1 searches: it recalls from
 OSG which burns reached the goal in the most similar situations, picks the next changes from the moves OSG holds, and
 learns from what they gave. System 2 (Granite) is asked only when there is nothing to start from, there is no gain, or
 System 1 asks. System 0 (here and in the plugin) waits, turns the ship and burns. Flights are flown one after another;
@@ -45,12 +45,6 @@ def command(seq, seconds, main=0, mode=3, warp=1, hover=0, rcs=(0, 0, 0), live=2
     # RCS x3, until apoapsis time, live, time acceleration
     return (f"{seq} 0 0 1 90 {main} {hover} {max(0.01, seconds):.3f} 0 0 0 0 -100000 {mode} 0 "
             f"{rcs[0]} {rcs[1]} {rcs[2]} 0 {live} {warp}")
-
-
-def error(values, terms):
-    """How far outside the bands that OSG's score rules give."""
-    return sum(max(0.0, t.get("min", -math.inf) - values[t["field"]], values[t["field"]] - t.get("max", math.inf))
-               for t in terms)
 
 
 def spot(v):
@@ -170,30 +164,27 @@ def main():
 
     def situation(kind, state, fuel):
         """What a burn is chosen in, as OSG Compute gives it: used to find similar cases in OSG Multi."""
-        if kind == "departure":
-            return [moon.orbit(compute, state)["distance_m"] / S["distance_m"], moon.angle(compute, state)[0] / 360,
-                    fuel / S["fuel_kg"]]
-        best = moon.coast(compute, state, horizon, stop_past_moon=True)[1]
-        return [max(0.0, best["height_m"]) / S["pass_height_m"], best["speed_m_s"] / S["pass_speed_m_s"],
+        if KINDS[kind]["start"] == "angle":
+            now = moon.forecast(compute, state)
+            return [now["orbit"]["distance_m"] / S["distance_m"], now["angle_deg"] / 360, fuel / S["fuel_kg"]]
+        best = moon.forecast(compute, state, horizon)
+        return [max(0.0, best["pass_km"] * 1000) / S["pass_height_m"], best["speed_m_s"] / S["pass_speed_m_s"],
                 fuel / S["fuel_kg"]]
 
     # ---- what System 1 sees, and the action it chooses ----
     def facts_of(obs):
         """The instruments, and what OSG Compute says comes of doing nothing."""
-        best = moon.coast(compute, moon.state_of(obs), horizon, stop_past_moon=True)[1]
+        best = moon.forecast(compute, moon.state_of(obs), horizon)
         bound = obs["tgt_ecc"] < 1 and obs["tgt_dist_km"] < T["near_moon_km"]
         return {"alt_km": obs["alt_m"] / 1000, "ecc": obs["ecc"], "fuel_kg": obs["fuel_kg"],
                 "tgt_dist_km": obs["tgt_dist_km"], "tgt_speed": obs["tgt_speed"], "moon_orbit": int(bound),
                 "pe_km": obs["tgt_pe_km"], "ap_km": obs["tgt_ap_km"], "tgt_ecc": obs["tgt_ecc"],
-                "pass_km": best["height_m"] / 1000, "pass_in_s": best["in_s"],
-                "capture_m_s": best.get("capture_dv_m_s", 0.0),
+                "pass_km": best["pass_km"], "pass_in_s": best["pass_in_s"], "capture_m_s": best["capture_m_s"],
                 "earth_pe_km": obs["pe_km"], "earth_ap_km": obs["ap_km"]}
 
     def score(f):
-        """How far from the goal, in powers of ten: in orbit round the Moon is always nearer than on the way."""
-        if f["moon_orbit"]:
-            return math.log10(1 + min(9e5, error(f, SC["reached"])))
-        return SC["way_offset"] + math.log10(1 + error(f, SC["on_the_way"]))
+        """How far from the goal, by OSG Compute from the score rules OSG holds."""
+        return moon.score(compute, f, rules=SC)
 
     def state_text(f):
         orbiting = f" In orbit round the Moon {f['pe_km']:.0f} by {f['ap_km']:.0f} km." if f["moon_orbit"] else ""
@@ -206,6 +197,11 @@ def main():
         return [round(min(1.0, max(0.0, x)), 4) for x in (f["tgt_dist_km"] * 1000 / S["distance_m"],
                 f["ecc"], math.log10(1 + max(0.0, f["pass_km"])) / 6, f["capture_m_s"] / S["pass_speed_m_s"],
                 f["fuel_kg"] / S["fuel_kg"], f["moon_orbit"])]
+
+    def lesson(found):
+        """What System 1 reads with a question: a lesson of a flight if GraphRAG found one, else its best record."""
+        best = next((i for i in found if i["id"].startswith("agent:episode:")), found[0] if found else None)
+        return f" Memory: {best['task']}: {best['decision'][:160]}" if best else ""
 
     def choose(f):
         """System 1: what to do now, from the state, its own judgement and what this did in similar states."""
@@ -220,8 +216,7 @@ def main():
         criteria = {o: ("keep flying without engine" if o == "coast" else f"rehearse and fly a {o} burn") +
                     (f"; in similar states gained {value[o]:.1f} over {len(past[o])}" if o in value
                      else "; never tried in a state like this") for o in options}
-        found = memory.graphrag("lesson: Moon crossing. " + state_text(f), 500)
-        note = f" Memory: {found[0]['task']}: {found[0]['decision'][:160]}" if found else ""
+        note = lesson(memory.graphrag("lesson: Moon crossing. " + state_text(f), 500))
         _, q = mind.pick(state_text(f) + note + " What now?", criteria, len(options))
         choice = max(options, key=lambda o: value.get(o, 0.0 if learned else R["untried_value"]) + mind.last.get(o, 0))
         say({"system1": choice, "state": state_text(f), "values": {o: round(value[o], 2) for o in value}})
@@ -248,36 +243,22 @@ def main():
     # ---- rehearsal ----
     def rehearsal(kind, state, t, fuel, lead):
         """A function: burn -> what OSG Compute says comes of it. Safe to call several at once."""
-        at = moon.ahead(compute, state)
-        angle, period = moon.angle(compute, state) if kind == "departure" else (None, None)
-        closest = (moon.coast(compute, state, horizon, stop_past_moon=True)[1]["in_s"]
-                   if kind == "braking" else None)
+        k = KINDS[kind]
+        start = {"mode": k["start"], "lead_s": lead, "min_s": min(lead, T["ready_s"]) if k.get("late_ok") else lead}
+        if k["start"] == "before_pass":
+            start["pass_in_s"] = moon.forecast(compute, state, horizon)["pass_in_s"]
+        bands = SC["on_the_way" if k["judge"] == "pass" else "in_orbit"]
 
         def run(v):
-            direction, x, dv = v
-            if kind == "departure":
-                wait = (angle - x) % 360 / 360 * period
-                while wait < lead:
-                    wait += period
-            else:
-                wait = closest - x if kind == "braking" else lead + x
-            if wait < (min(lead, T["ready_s"]) if kind == "braking" else lead):
-                return {"score": 2e6 + x, "text": "too early to get ready", "start": t}
-            before = at(wait)
-            near = math.dist(before[0:3], before[6:9]) < T["near_moon_km"] * 1000
-            after, burnt = moon.burn(compute, before, dv, fuel, direction, kind in ("braking", "trim") or near)
-            if kind in ("departure", "correction"):
-                best = moon.coast(compute, after, horizon, stop_past_moon=True)[1]
-                miss = best["height_m"] / 1000
-                return {"score": error({"pass_km": miss}, SC["on_the_way"]), "start": t + wait,
-                        "text": f"passes {miss:.0f} km from the Moon's surface", "after": after,
-                        "after_t": t + wait + burnt["seconds"], "fuel": burnt["fuel_kg"]}
-            o = moon.orbit(compute, after)
-            peak = (o["peak_m"] or 0) / 1000
-            bands = {"pe_km": o["low_m"] / 1000, "ap_km": peak}
-            return {"score": SC["not_held"] + o["excess_m_s"] if o["ecc"] >= 1 else min(9e5, error(bands, SC["in_orbit"])),
-                    "start": t + wait, "text": f"orbit {o['low_m'] / 1000:.0f} by {peak:.0f} km" if o["ecc"] < 1
-                    else f"flies past, {o['excess_m_s']:.0f} m/s too fast to stay"}
+            r = moon.mission(compute, "rehearse", system=moon.system(state), burn=moon.push(v[2], fuel, v[0]),
+                             start={**start, "x": v[1]}, judge=k["judge"], about_target=k.get("about_target", False),
+                             near_m=T["near_moon_km"] * 1000, horizon_s=horizon, bands=bands,
+                             not_held=SC["not_held"], too_early=2 * SC["not_held"])
+            made = {"score": r["score"], "text": r["text"], "start": t + r["wait_s"]}
+            if "after" in r:
+                made.update(after=moon.state_from(r["after"]), after_t=made["start"] + r["burn_s"],
+                            fuel=r["mass_kg"] - moon.EMPTY_KG)
+            return made
         return run
 
     def proposals(kind, best, last, tried, repeat, scale, may_ask, found, seen):
@@ -289,7 +270,7 @@ def main():
                 sizes = {}
                 for size, factor in R["sizes"].items():
                     x, dv = (best[i + 1] + move[i] * k["unit"][i] * factor * scale for i in (0, 1))
-                    x = x % 360 if kind == "departure" else x
+                    x = x % 360 if k["start"] == "angle" else x
                     v = (best[0], x, dv)
                     if all(k["low"][i] <= v[i + 1] <= k["high"][i] for i in (0, 1)) and spot(v) not in tried:
                         sizes[size] = v
@@ -342,7 +323,8 @@ def main():
         """The crew rehearses until a burn reaches the goal. Returns it with the time to start it, or None."""
         began = time.time()
         lead = T["lead_s"]                                   # the crew is ready this long after it starts to think
-        if kind == "braking" and not ahead:
+        late_ok = KINDS[kind].get("late_ok") and not ahead  # cannot wait: may start late, and is flown even if it misses
+        if late_ok:
             lead = min(lead, 0.5 * max(0.0, facts["pass_in_s"]))
         stop = stop or min(deadline, began + max(30.0, lead - 30))
         seen = state_text(facts) + " " if facts else ""
@@ -366,6 +348,7 @@ def main():
         known = list({spot(v): limited(kind, v) for v in known
                       if spot(v) not in failed and (spot(v) not in dead or spot(v) == start)}.values())[:3 * together]
         read = memory.graphrag(f"{kind} burn. {seen}", 700)
+        seen += lesson(read).strip() + " "
         # System 1's reflex: a remembered burn needs only the time to turn the ship; a search needs thinking time
         quick = bool(known) and not ahead
         run = rehearsal(kind, state, t, fuel, T["ready_s"] if quick else lead)
@@ -413,12 +396,13 @@ def main():
                 tried.add(spot(v))
                 count += 1
                 score, text, braking = res["score"], res["text"], None
-                if kind == "departure" and score == 0 and not done:      # it would do: now the braking that follows it
-                    braking = plan("braking", res["after"], res["after_t"], res["fuel"], ahead=True, stop=stop)
+                then = KINDS[kind].get("then")                      # the burn that has to follow this one
+                if then and score == 0 and not done:                # it would do: now the one that follows it
+                    braking = plan(then, res["after"], res["after_t"], res["fuel"], ahead=True, stop=stop)
                     if not braking:
-                        score, text = 200.0, text + ", no braking found"
-                elif kind == "departure" and score == 0:
-                    text += ", braking not checked"
+                        score, text = 200.0, text + f", no {then} found"
+                elif then and score == 0:
+                    text += f", {then} not checked"
                 better = best is None or score < best[0]
                 for question, choice in q or ():
                     entry = good.setdefault(question["a"]["instructions"], (question, {}))[1]
@@ -456,7 +440,7 @@ def main():
                     "helped": counts, "run": a.run, "seconds": round(time.time() - began, 1)}),
                     "success" if done else "failure")
         # a burn that misses the goal is not flown; only at the Moon, which will not wait, is the best one taken
-        if best is None or not (done or (kind == "braking" and not ahead)):
+        if best is None or not (done or late_ok):
             return None
         v = best[1]
         made = {"kind": kind, "direction": v[0], KINDS[kind]["x"]: v[1], "dv": v[2], "start_t": best[2],
@@ -528,14 +512,15 @@ def main():
                 else f"flew past at {obs['tgt_speed']:.0f} m/s")
 
     def reached(obs):
-        return obs["tgt_ecc"] < 1 and error({"pe_km": obs["tgt_pe_km"], "ap_km": obs["tgt_ap_km"]}, SC["reached"]) == 0
+        return obs["tgt_ecc"] < 1 and moon.score(compute, {"pe_km": obs["tgt_pe_km"], "ap_km": obs["tgt_ap_km"]},
+                                               bands=SC["reached"]) == 0
 
     def evaluate():
         """What the burn just flown really did, by the instruments and a fresh forecast."""
         kind, obs = flight["man"]["kind"], sim.obs
-        if kind in ("departure", "correction"):
+        if KINDS[kind]["judge"] == "pass":
             best = facts_of(obs)
-            learn(not error(best, SC["passing"]), f"passes {best['pass_km']:.0f} km from the Moon's surface",
+            learn(not moon.score(compute, best, bands=SC["passing"]), f"passes {best['pass_km']:.0f} km from the Moon's surface",
                   {"miss_km": round(best["pass_km"], 1), "pass_in_h": round(best["pass_in_s"] / 3600, 2)})
         else:
             learn(reached(obs), shape(obs), {"pe_km": obs["tgt_pe_km"], "ap_km": obs["tgt_ap_km"], "ecc": obs["tgt_ecc"]})
@@ -543,10 +528,10 @@ def main():
 
     def decide(obs):
         """The ship is free: System 0 checks the ends of a flight, System 1 chooses what to do."""
-        if obs["tgt_alt_km"] <= 0:
-            return over(False, "hit the Moon")
-        if flight["left_at"] and obs["t"] - flight["left_at"] > T["lost_days"] * 86400 and obs["tgt_ecc"] >= 1:
-            return over(False, "never came near the Moon")
+        seen = {**obs, "days_gone": (obs["t"] - flight["left_at"]) / 86400 if flight["left_at"] else 0}
+        for end in R["ends"]:                                       # how a flight can end in failure, as OSG holds it
+            if all(low <= seen[x] <= high for x, (low, high) in end["when"].items()):
+                return over(False, end["why"])
         facts = facts_of(obs)
         judge(facts)
         if reached(obs):                                            # it must still be there one revolution later
@@ -623,10 +608,10 @@ def main():
                 return command(sim.seq, min(600.0, left - T["warp_10_above_s"] + 10), mode=0, warp=10)
             if left > 0.02:                                     # turn the ship with the autopilot
                 return command(sim.seq, max(0.02, min(left, 30.0)), mode=mode)
-            seconds = moon.burn(compute, moon.state_of(obs), man["dv"], obs["fuel_kg"], man["direction"],
-                                obs["tgt_dist_km"] < T["near_moon_km"])[1]["seconds"]
+            seconds = moon.forecast(compute, moon.state_of(obs), burn=moon.push(man["dv"], obs["fuel_kg"], man["direction"]),
+                                    about_target=obs["tgt_dist_km"] < T["near_moon_km"])["burn_s"]
             flight["phase"] = "burning"
-            if man["kind"] == "departure":
+            if KINDS[man["kind"]].get("leaves"):
                 flight["left_at"] = obs["t"]
             return command(sim.seq, seconds, main=1, mode=mode)
         return command(sim.seq, 0.2)

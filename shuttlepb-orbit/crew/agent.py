@@ -152,15 +152,11 @@ class System2:
                 return {"error": "System 2 saves nothing: what is kept is recorded from instruments and calculations"}
             return self.compute(args["tool"], given)
         if name == "forecast":
-            o, dv = self.obs, float(args["dv"])
-            state = moon.state_of(o)
-            if float(args["wait_s"]) > 0:
-                state = moon.coast(self.compute, state, float(args["wait_s"]))[0]
-            after = moon.burn(self.compute, state, dv, o["fuel_kg"], args["direction"], o["tgt_dist_km"] < 60000)[0]
-            best = moon.coast(self.compute, after, 6 * 86400.0, stop_past_moon=True)[1]
-            return {"closest_to_moon_km": round(best["height_m"] / 1000), "in_h": round(best["in_s"] / 3600, 1),
-                    "braking_needed_m_s": round(best.get("capture_dv_m_s", 0)),
-                    "orbit_round_moon_now": moon.orbit(self.compute, after)}
+            o, direction = self.obs, args["direction"]
+            best = moon.forecast(self.compute, moon.state_of(o), 6 * 86400.0, wait_s=max(0.0, float(args["wait_s"])),
+                                 burn=moon.push(float(args["dv"]), o["fuel_kg"], direction), near_m=6e7)
+            return {"closest_to_moon_km": round(best["pass_km"]), "in_h": round(best["pass_in_s"] / 3600, 1),
+                    "braking_needed_m_s": round(best["capture_m_s"]), "orbit_round_moon_now": best["orbit"]}
         if name == "fly":
             self.obs = self.fly(args)
             return {k: self.obs.get(k) for k in ("t", "alt_m", "tgt_dist_km", "tgt_speed", "tgt_pe_km", "tgt_ap_km",
