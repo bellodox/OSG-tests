@@ -322,9 +322,7 @@ def main():
         read = memory.recall(what, 2) + memory.recall("lesson", 2)
         while not done and time.time() < stop:
             if count >= LIMIT[kind]:
-                if kind == "braking" and not ahead and best:        # the Moon will not wait: fly the best found
-                    break
-                return None
+                break
             batch, known = [(v, "memory", "", "", None) for v in known[:together]], known[together:]
             if not batch and not ahead and (best is None or dry >= LIMIT["stuck"]):
                 why_now = why or ("Nothing in memory to start from." if best is None else
@@ -347,9 +345,9 @@ def main():
             if not batch:
                 batch = spread(kind, tried, seen)
             if not batch:
-                return None
+                break
             results = list(pool.map(lambda b: run(b[0]), batch))
-            good = {}                                       # question put to System 1 -> what its picks gave
+            good, new = {}, len(cases)                     # question put to System 1 -> what its picks gave
             for (v, who, change, size, q), res in zip(batch, results):
                 tried.add(spot(v))
                 count += 1
@@ -378,17 +376,20 @@ def main():
                 if score == 0:
                     done = True
                     break
+            if cases[new:]:     # kept at once: a search that fails or is cut off loses nothing
+                memory.note("pilot", "cases", json.dumps({"burn": kind, "sit": [round(s, 4) for s in sit], "run": a.run,
+                            "cases": cases[new:]}, separators=(",", ":")))
             for question, picks in good.values():
                 mind.learned(question, picks)
             mind.train()                                    # System 1 learns while the crew goes on
-        if best is None:
+        memory.note("pilot", "rehearsals", json.dumps({"burn": kind, "reached": done, "ahead": ahead, "count": count,
+                    **({"direction": best[1][0], "x": best[1][1], "dv": best[1][2], "rehearsed": best[3]} if best else {}),
+                    "helped": counts, "run": a.run, "seconds": round(time.time() - began, 1)}),
+                    "success" if done else "failure")
+        # a burn that misses the goal is not flown; only at the Moon, which will not wait, is the best one taken
+        if best is None or not (done or (kind == "braking" and not ahead)):
             return None
         v = best[1]
-        memory.note("pilot", "cases", json.dumps({"burn": kind, "sit": [round(s, 4) for s in sit], "run": a.run,
-                    "cases": sorted(cases, key=lambda c: c["score"])[:10]}, separators=(",", ":")))
-        memory.note("pilot", "rehearsals", json.dumps({"burn": kind, "direction": v[0], "x": v[1], "dv": v[2],
-                    "rehearsed": best[3], "ahead": ahead, "count": count, "helped": counts, "run": a.run,
-                    "seconds": round(time.time() - began, 1)}))
         made = {"kind": kind, "direction": v[0], KINDS[kind]["x"]: v[1], "dv": v[2], "start_t": best[2],
                 "rehearsed": best[3]}
         if best[4]:
