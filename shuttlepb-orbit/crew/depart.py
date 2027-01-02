@@ -314,10 +314,11 @@ def main():
         # System 1 recalls: burns that reached the goal in the most similar situations, and what else to read.
         records = flown(kind)
         failed = {spot(burn_of(g, kind)) for g in records if not g["ok"]}
-        near = memory.ask({"op": "nearest", "burn": kind, "sit": sit, "n": 12}).get("items", [])
-        known = [(c["direction"], c["x"], c["dv"]) for c in near if c["score"] == 0]
-        known += [burn_of(g, kind) for g in reversed(records) if g["ok"]]
-        known = list({spot(v): limited(kind, v) for v in known if spot(v) not in failed}.values())
+        near = memory.ask({"op": "nearest", "burn": kind, "sit": sit, "n": 200}).get("items", [])
+        near.sort(key=lambda c: (c["score"], -c["similarity"]))           # full hits first, then the nearest misses
+        known = [burn_of(g, kind) for g in reversed(records) if g["ok"]]
+        known += [(c["direction"], c["x"], c["dv"]) for c in near if c["score"] < 1e6]
+        known = list({spot(v): limited(kind, v) for v in known if spot(v) not in failed}.values())[:3 * together]
         (what,), _ = mind.pick(f"{seen}{kind} burn to plan. Which OSG memory helps most?", R["memory"])
         read = memory.recall(what, 2) + memory.recall("lesson", 2)
         while not done and time.time() < stop:
