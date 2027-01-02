@@ -115,7 +115,9 @@ def main():
         sim.send(command(sim.seq, min(600.0, max(0.1, float(c.get("seconds", 1)))), main=float(c.get("main", 0)),
                          mode=int(c.get("mode", 0)), hover=float(c.get("hover", 0)),
                          rcs=tuple(float(c.get(k, 0)) for k in ("rcs_forward", "rcs_up", "rcs_right")), live=0))
-        return sim.read()
+        obs = sim.read()
+        look()
+        return obs
 
     commander = System2(a.llm, memory, compute, record, log, R, fly_by_hand, say)
     http_json(a.llm + "/v1/chat/completions", {"messages": [{"role": "system", "content": commander.system},
@@ -133,12 +135,18 @@ def main():
 
     held_s = [0.0]                                      # time System 2 took with the simulator held
 
+    def look():
+        """The last instruments of the flight under way: after a restart the simulator shows the next one's."""
+        if sim.obs["attempt"] == flight["attempt"]:
+            flight["last"] = sim.obs
+
     def clock(running):
         """The simulator runs on while System 1 thinks (True) and is held while System 2 thinks (False). Either way
         the instruments are read afresh."""
         sim.catch_up()
         sim.send(command(sim.seq, 0.02, mode=0, live=2 if running else 0))
         sim.read()
+        look()
 
     def ask_commander(kind, why, read):
         """System 2 thinks on its own thread, the simulator held; System 1 goes on rehearsing meanwhile."""
@@ -459,7 +467,7 @@ def main():
 
     # ---- flying: one simulator, one flight after another ----
     flight = {"attempt": None, "phase": "start", "burns": [], "man": None, "checked": 0.0, "until": 0.0,
-              "fixes": 0, "left_at": 0.0, "decision": None, "chosen": [], "began": (time.time(), None), "rehearsed": 0, "held": 0.0}
+              "fixes": 0, "left_at": 0.0, "decision": None, "chosen": [], "began": (time.time(), None), "rehearsed": 0, "held": 0.0, "last": None}
 
     def learn(ok, result, more):
         man = flight["man"]
@@ -471,7 +479,9 @@ def main():
 
     def over(ok, why, cut=False):
         """The flight has ended. What it taught is stored for the next one, whether it reached the goal or not."""
-        obs = sim.obs
+        wall, sim_t = flight["began"]
+        crew_s = round(time.time() - wall)                   # read first: saving and training are not the flight
+        obs = sim.obs if sim.obs["attempt"] == flight["attempt"] else flight["last"]
         if cut:                                              # unfinished, not failed: the last choice is not judged
             flight["decision"] = None
         judge({**facts_of(obs), **({} if ok else {"moon_orbit": 0, "pass_km": 1e6})})
@@ -482,8 +492,7 @@ def main():
                 keep(d, round(d["score"] - end, 3))
         mind.train(now=True)                                 # every flight is learned from, failed ones too
         mind.save()
-        wall, sim_t = flight["began"]
-        took = {"crew_s": round(time.time() - wall), "ship_h": round((obs["t"] - (sim_t or obs["t"])) / 3600, 2),
+        took = {"crew_s": crew_s, "ship_h": round((obs["t"] - (sim_t or obs["t"])) / 3600, 2),
                 "system2_s": round(held_s[0] - flight["held"]), "rehearsals": stats["rehearsals"] - flight["rehearsed"]}
         # against the fastest earlier flight that reached the goal, by any crew that used this memory
         earlier = [g["took"]["crew_s"] for g in memory.recall("crossing2", 10 ** 6) if isinstance(g, dict) and g.get("orbit") and g.get("took")]
@@ -624,6 +633,7 @@ def main():
     try:
         while time.time() < deadline and stats["in_a_row"] < goal["in_a_row"]:
             sim.read()
+            look()
             sim.send(step())
     finally:                                                 # whatever ends the run, the flight under way is saved
         if flight["phase"] not in ("start", "restoring"):
