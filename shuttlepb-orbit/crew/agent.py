@@ -39,6 +39,7 @@ class System1:
         began = time.time()
         p = self.model.predict(question, q)["answers"]["a"]["probabilities"]
         chosen = sorted(options, key=lambda o: -p.get(o, 0))[:k]
+        self.last = p
         self.record("system1", "laya", "pilot", q, {"probabilities": p, "picked": chosen},
                     round(time.time() - began, 3))
         return chosen, q

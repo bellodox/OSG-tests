@@ -143,8 +143,66 @@ def main():
         return [max(0.0, best["height_m"]) / S["pass_height_m"], best["speed_m_s"] / S["pass_speed_m_s"],
                 fuel / S["fuel_kg"]]
 
+    # ---- what System 1 sees, and the action it chooses ----
+    def facts_of(obs):
+        """The instruments, and what OSG Compute says comes of doing nothing."""
+        best = moon.coast(compute, moon.state_of(obs), horizon, stop_past_moon=True)[1]
+        bound = obs["tgt_ecc"] < 1 and obs["tgt_dist_km"] < T["near_moon_km"]
+        return {"alt_km": obs["alt_m"] / 1000, "ecc": obs["ecc"], "fuel_kg": obs["fuel_kg"],
+                "tgt_dist_km": obs["tgt_dist_km"], "tgt_speed": obs["tgt_speed"], "moon_orbit": int(bound),
+                "pe_km": obs["tgt_pe_km"], "ap_km": obs["tgt_ap_km"], "tgt_ecc": obs["tgt_ecc"],
+                "pass_km": best["height_m"] / 1000, "pass_in_s": best["in_s"],
+                "capture_m_s": best.get("capture_dv_m_s", 0.0)}
+
+    def score(f):
+        """How far from the goal, in powers of ten: in orbit round the Moon is always nearer than on the way."""
+        if f["moon_orbit"]:
+            return math.log10(1 + orbit_error(f["pe_km"], f["ap_km"], f["tgt_ecc"], f["tgt_speed"], goal["orbit_km"]))
+        return 6 + math.log10(1 + outside(f["pass_km"], goal["rehearsed_pass_km"]))
+
+    def state_text(f):
+        orbiting = f" In orbit round the Moon {f['pe_km']:.0f} by {f['ap_km']:.0f} km." if f["moon_orbit"] else ""
+        return (f"Moon {f['tgt_dist_km']:.0f} km away; coasting passes {f['pass_km']:.0f} km from it in "
+                f"{f['pass_in_s'] / 3600:.1f} h. Altitude {f['alt_km']:.0f} km, orbit ecc {f['ecc']:.2f}, "
+                f"fuel {f['fuel_kg']:.0f} kg.{orbiting}")
+
+    def sit_of(f):
+        return [round(min(1.0, max(0.0, x)), 4) for x in (f["tgt_dist_km"] * 1000 / S["distance_m"],
+                f["ecc"], math.log10(1 + max(0.0, f["pass_km"])) / 6, f["capture_m_s"] / S["pass_speed_m_s"],
+                f["fuel_kg"] / S["fuel_kg"], f["moon_orbit"])]
+
+    def choose(f):
+        """System 1: what to do now, from the state, its own judgement and what this did in similar states."""
+        options = ["coast"] + [k for k in KINDS
+                               if all(low <= f[x] <= high for x, (low, high) in KINDS[k]["when"].items())]
+        if len(options) == 1:
+            return {"choice": "coast", "q": None, "sit": sit_of(f), "score": score(f)}
+        past = {}
+        for c in memory.ask({"op": "nearest", "burn": "choice", "sit": sit_of(f), "n": 20}).get("items", []):
+            past.setdefault(c["choice"], []).append(c["gain"])
+        value = {o: sum(g) / len(g) for o, g in past.items()}
+        criteria = {o: ("keep flying without engine" if o == "coast" else f"rehearse and fly a {o} burn") +
+                    (f"; in similar states gained {value[o]:.1f} over {len(past[o])}" if o in value
+                     else "; never tried in a state like this") for o in options}
+        _, q = mind.pick(state_text(f) + " What now?", criteria, len(options))
+        choice = max(options, key=lambda o: value.get(o, R["untried_value"]) + mind.last.get(o, 0))
+        say({"system1": choice, "state": state_text(f), "values": {o: round(value[o], 2) for o in value}})
+        return {"choice": choice, "q": q, "sit": sit_of(f), "score": score(f)}
+
+    def judge(f):
+        """The last choice has had its effect: what it gained is kept, and System 1 learns from it."""
+        d, flight["decision"] = flight["decision"], None
+        if not d:
+            return
+        gain = round(d["score"] - score(f), 3)
+        memory.note("laya", "cases", json.dumps({"burn": "choice", "sit": d["sit"], "run": a.run,
+                    "cases": [{"choice": d["choice"], "gain": gain}]}, separators=(",", ":")))
+        if d["q"]:
+            mind.learned(d["q"], {d["choice"]: gain > 0})
+            mind.train()
+
     # ---- rehearsal ----
-    def rehearsal(kind, state, t, fuel):
+    def rehearsal(kind, state, t, fuel, lead):
         """A function: burn -> what OSG Compute says comes of it. Safe to call several at once."""
         at = moon.ahead(compute, state)
         angle, period = moon.angle(compute, state) if kind == "departure" else (None, None)
@@ -155,10 +213,11 @@ def main():
             direction, x, dv = v
             if kind == "departure":
                 wait = (angle - x) % 360 / 360 * period
-                wait += period if wait < 2 * T["min_wait_s"] else 0
+                while wait < lead:
+                    wait += period
             else:
-                wait = closest - x if kind == "braking" else x
-            if wait < T["ready_s" if kind == "braking" else "min_wait_s"]:
+                wait = closest - x if kind == "braking" else lead + x
+            if wait < (min(lead, T["ready_s"]) if kind == "braking" else lead):
                 return {"score": 2e6 + x, "text": "too early to get ready", "start": t}
             before = at(wait)
             near = math.dist(before[0:3], before[6:9]) < T["near_moon_km"] * 1000
@@ -176,7 +235,7 @@ def main():
                     else f"flies past, {o['excess_m_s']:.0f} m/s too fast to stay"}
         return run
 
-    def proposals(kind, best, last, tried, repeat, scale, may_ask, found):
+    def proposals(kind, best, last, tried, repeat, scale, may_ask, found, seen):
         """System 1: the next burns to rehearse, from the moves OSG holds. Returns [(burn, by, change, size, asked)]."""
         k, batch = KINDS[kind], []
         while True:
@@ -204,7 +263,7 @@ def main():
         options = {o: "tried {} better {}".format(*helped[kind].get(o, (0, 0))) for o in open_}
         if may_ask:
             options["ask the commander"] = "System 2 thinks it over with its tools: slow"
-        changes, q = mind.pick(f"{kind} burn. Best: {found}. Last: {last}. Which change next?", options,
+        changes, q = mind.pick(f"{seen}{kind} burn. Best: {found}. Last: {last}. Which change next?", options,
                                together - len(batch))
         for change in changes:
             if change == "ask the commander":
@@ -212,13 +271,13 @@ def main():
                 continue
             size, asked = next(iter(open_[change])), [(q, change)]
             if len(open_[change]) > 1:
-                (size,), how = mind.pick(f"{kind} burn. How big a step {change}? Best: {found}.",
+                (size,), how = mind.pick(f"{seen}{kind} burn. How big a step {change}? Best: {found}.",
                                          dict.fromkeys(open_[change], change))
                 asked.append((how, size))
             batch.append((open_[change][size], "laya", change, size, asked))
         return batch
 
-    def spread(kind, tried):
+    def spread(kind, tried, seen):
         """Nothing is known and the commander gave nothing: System 1 picks from evenly spread burns."""
         k = KINDS[kind]
         n = R["spread_points"]
@@ -227,13 +286,18 @@ def main():
         fresh = [v for v in grid if spot(v) not in tried]
         sample = fresh[len(tried) % 7::7][:8] or fresh[:8]
         names = {f"{d} x={x:.0f} dv={dv:.0f}": (d, x, dv) for d, x, dv in sample}
-        chosen, _ = mind.pick(f"{kind} burn with nothing known. Which to try?", dict.fromkeys(names, "untried"), together)
+        chosen, _ = mind.pick(f"{seen}{kind} burn with nothing known. Which to try?", dict.fromkeys(names, "untried"), together)
         return [(names[n], "laya", "", "", None) for n in chosen]
 
-    def plan(kind, state, t, fuel, ahead=False, why=""):
+    def plan(kind, state, t, fuel, ahead=False, why="", facts=None, stop=None):
         """The crew rehearses until a burn reaches the goal. Returns it with the time to start it, or None."""
         began = time.time()
-        run, sit = rehearsal(kind, state, t, fuel), situation(kind, state, fuel)
+        lead = T["lead_s"]                                   # the crew is ready this long after it starts to think
+        if kind == "braking" and not ahead:
+            lead = min(lead, 0.5 * max(0.0, facts["pass_in_s"]))
+        stop = stop or min(deadline, began + max(30.0, lead - 30))
+        seen = state_text(facts) + " " if facts else ""
+        run, sit = rehearsal(kind, state, t, fuel, lead), situation(kind, state, fuel)
         tried, best, repeat, scale, dry, counts, cases = set(), None, None, 1.0, 0, {}, []
         last, count, asked, done = "", 0, False, False
         # System 1 recalls: burns that reached the goal in the most similar situations, and what else to read.
@@ -243,9 +307,9 @@ def main():
         known = [(c["direction"], c["x"], c["dv"]) for c in near if c["score"] == 0]
         known += [burn_of(g, kind) for g in reversed(records) if g["ok"]]
         known = list({spot(v): limited(kind, v) for v in known if spot(v) not in failed}.values())
-        (what,), _ = mind.pick(f"{kind} burn to plan. Which OSG memory helps most?", R["memory"])
+        (what,), _ = mind.pick(f"{seen}{kind} burn to plan. Which OSG memory helps most?", R["memory"])
         read = memory.recall(what, 2) + memory.recall("lesson", 2)
-        while not done and time.time() < deadline:
+        while not done and time.time() < stop:
             if count >= LIMIT[kind]:
                 if kind == "braking" and not ahead and best:        # the Moon will not wait: fly the best found
                     break
@@ -258,7 +322,7 @@ def main():
                 batch = [(v, "granite", "", "", None)] if v else []
             if not batch and best is not None:
                 may_ask = dry >= LIMIT["ask_after"] and not asked and not ahead
-                batch = proposals(kind, best[1], last, tried, repeat, scale, may_ask, best[3])
+                batch = proposals(kind, best[1], last, tried, repeat, scale, may_ask, best[3], seen)
                 for i, (v, who, change, size, q) in enumerate(batch):
                     if v is None:                                   # System 1 escalates
                         asked = True
@@ -266,7 +330,7 @@ def main():
                         batch[i] = (v, who, change, size, q)
                 batch = [b for b in batch if b[0] is not None]
             if not batch:
-                batch = spread(kind, tried)
+                batch = spread(kind, tried, seen)
             if not batch:
                 return None
             results = list(pool.map(lambda b: run(b[0]), batch))
@@ -276,7 +340,7 @@ def main():
                 count += 1
                 score, text, braking = res["score"], res["text"], None
                 if kind == "departure" and score == 0:      # it would do: now the braking that follows it
-                    braking = plan("braking", res["after"], res["after_t"], res["fuel"], ahead=True)
+                    braking = plan("braking", res["after"], res["after_t"], res["fuel"], ahead=True, stop=stop)
                     if not braking:
                         score, text = 200.0, text + ", no braking found"
                 better = best is None or score < best[0]
@@ -318,7 +382,7 @@ def main():
 
     # ---- flying: one simulator, one flight after another ----
     flight = {"attempt": None, "phase": "start", "burns": [], "man": None, "checked": 0.0, "until": 0.0,
-              "fixes": 0, "left_at": 0.0}
+              "fixes": 0, "left_at": 0.0, "decision": None}
 
     def learn(ok, result, more):
         man = flight["man"]
@@ -331,6 +395,7 @@ def main():
     def over(ok, why):
         """The flight has ended. What it taught is stored for the next one, whether it reached the goal or not."""
         obs = sim.obs
+        judge({**facts_of(obs), **({} if ok else {"moon_orbit": 0, "pass_km": 1e6})})
         sim.store_path(memory)
         stats["flights"] += 1
         stats["orbits"] += int(ok)
@@ -352,16 +417,6 @@ def main():
     def take(man):
         flight["man"], flight["phase"] = man, "wait"
 
-    def repair(why):
-        """The orbit is not the goal's: rehearse a trim from where the ship really is."""
-        obs = sim.obs
-        if flight["fixes"] < LIMIT["repairs"] and obs["fuel_kg"] > 5:
-            flight["fixes"] += 1
-            man = plan("trim", moon.state_of(obs), obs["t"], obs["fuel_kg"], why=why)
-            if man:
-                return take(man)
-        over(False, why)
-
     def shape(obs):
         return (f"orbit {obs['tgt_pe_km']:.0f} by {obs['tgt_ap_km']:.0f} km" if obs["tgt_ecc"] < 1
                 else f"flew past at {obs['tgt_speed']:.0f} m/s")
@@ -369,91 +424,79 @@ def main():
     def reached(obs):
         return orbit_error(obs["tgt_pe_km"], obs["tgt_ap_km"], obs["tgt_ecc"], obs["tgt_speed"], goal["orbit_km"]) == 0
 
-    def forecast_miss(obs):
-        best = moon.coast(compute, moon.state_of(obs), horizon, stop_past_moon=True)[1]
-        return best["height_m"] / 1000.0, best
-
     def evaluate():
         """What the burn just flown really did, by the instruments and a fresh forecast."""
         kind, obs = flight["man"]["kind"], sim.obs
         if kind in ("departure", "correction"):
-            miss, best = forecast_miss(obs)
-            learn(not outside(miss, goal["pass_km"]), f"passes {miss:.0f} km from the Moon's surface",
-                  {"miss_km": round(miss, 1), "pass_in_h": round(best["in_s"] / 3600, 2),
-                   "speed_past_m_s": round(best["speed_m_s"])})
-            flight["phase"], flight["checked"] = "coast", 0.0       # a miss is seen and corrected from here
-            return
-        learn(reached(obs), shape(obs), {"pe_km": obs["tgt_pe_km"], "ap_km": obs["tgt_ap_km"], "ecc": obs["tgt_ecc"]})
+            best = facts_of(obs)
+            learn(not outside(best["pass_km"], goal["pass_km"]), f"passes {best['pass_km']:.0f} km from the Moon's surface",
+                  {"miss_km": round(best["pass_km"], 1), "pass_in_h": round(best["pass_in_s"] / 3600, 2)})
+        else:
+            learn(reached(obs), shape(obs), {"pe_km": obs["tgt_pe_km"], "ap_km": obs["tgt_ap_km"], "ecc": obs["tgt_ecc"]})
+        flight["phase"] = "free"
+
+    def decide(obs):
+        """The ship is free: System 0 checks the ends of a flight, System 1 chooses what to do."""
+        if obs["tgt_alt_km"] <= 0:
+            return over(False, "hit the Moon")
+        if flight["left_at"] and obs["t"] - flight["left_at"] > T["lost_days"] * 86400 and obs["tgt_ecc"] >= 1:
+            return over(False, "never came near the Moon")
+        facts = facts_of(obs)
+        judge(facts)
         if reached(obs):                                            # it must still be there one revolution later
             axis = moon.MOON_RADIUS + 500.0 * (obs["tgt_pe_km"] + obs["tgt_ap_km"])
             flight["phase"], flight["until"] = "holding", obs["t"] + 2 * math.pi * math.sqrt(axis ** 3 / moon.GM_MOON)
-        else:
-            repair(f"After {kind}: {shape(obs)}.")
+            return None
+        flight["decision"] = choose(facts)
+        kind = flight["decision"]["choice"]
+        if kind != "coast":
+            man = plan(kind, moon.state_of(obs), obs["t"], obs["fuel_kg"], facts=facts)
+            if man:
+                return take(man)
+            say({"no_burn_found": kind})
+        span = min(T["reassess_h"] * 3600, max(60.0, T["coast_share"] * facts["pass_in_s"]))
+        flight["until"], flight["phase"] = sim.obs["t"] + span, "coast"
+        return None
 
     def step():
-        """System 0: the next command for the ship, and the decisions that are due."""
+        """System 0: the next command for the ship."""
         obs, phase = sim.obs, flight["phase"]
         if phase not in ("start", "restoring") and obs["attempt"] != flight["attempt"]:
             over(False, "the simulator restarted the flight: " + obs.get("restart", ""))
         if flight["phase"] == "burning" and obs.get("event") == "heartbeat":
             evaluate()
         obs = sim.obs
-        if flight["phase"] == "holding":
-            if obs["t"] < flight["until"] - 1:
-                return command(sim.seq, min(600.0, flight["until"] - obs["t"]), mode=0, warp=100)
-            if reached(obs):
-                over(True, "orbit one revolution after braking")
-            else:
-                repair(f"One revolution later: {shape(obs)}.")
-        obs = sim.obs
-        if flight["phase"] == "coast":
-            if obs["tgt_alt_km"] <= 0:
-                over(False, "hit the Moon")
-            elif obs["t"] - flight["left_at"] > T["lost_days"] * 86400:
-                over(False, "never came near the Moon")
-            elif obs["tgt_dist_km"] > T["braking_zone_km"]:
-                if obs["t"] - flight["checked"] >= T["reassess_h"] * 3600:        # reassess: where will the ship really pass?
-                    flight["checked"] = obs["t"]
-                    miss = forecast_miss(obs)[0]
-                    say({"reassess": f"now passes {miss:.0f} km from the Moon's surface"})
-                    if outside(miss, goal["pass_km"]) and flight["fixes"] < LIMIT["repairs"]:
-                        flight["fixes"] += 1
-                        man = plan("correction", moon.state_of(obs), obs["t"], obs["fuel_kg"],
-                                   why=f"The ship will now pass {miss:.0f} km from the Moon's surface.")
-                        if man:
-                            take(man)
-                if flight["phase"] == "coast":
-                    obs = sim.obs
-                    span = (obs["tgt_dist_km"] - T["braking_zone_km"]) / max(0.1, obs["tgt_speed"] / 1000.0)
-                    return command(sim.seq, max(60.0, min(3600.0, 0.5 * span)), mode=0, warp=1000)
-            else:
-                before = flight.get("braking_ahead")
-                man = plan("braking", moon.state_of(obs), obs["t"], obs["fuel_kg"],
-                           why=f"Rehearsed before leaving: {before}." if before else "")
-                if man:
-                    take(man)
-                else:
-                    repair("No braking burn found.")
-        obs = sim.obs
         if flight["phase"] == "start":
-            flight.update(burns=[], man=None, fixes=0, checked=0.0, braking_ahead=None)
+            flight.update(burns=[], man=None, left_at=0.0, decision=None)
             sim.send(restore_line(obs, R["start"]["moon_ahead_deg"], R["start"]), "restore.txt")
             flight["phase"], flight["attempt"] = "restoring", obs["attempt"]
             return command(sim.seq, 0.2)
         if flight["phase"] == "restoring":
             if obs["attempt"] == flight["attempt"]:
                 return command(sim.seq, 0.2)
-            flight["attempt"] = obs["attempt"]
-            man = plan("departure", moon.state_of(obs), obs["t"], obs["fuel_kg"])
-            if not man:
-                flight["phase"] = "start"
+            flight["attempt"], flight["phase"] = obs["attempt"], "free"
+        if flight["phase"] == "holding":
+            if obs["t"] < flight["until"] - 1:
+                return command(sim.seq, min(600.0, flight["until"] - obs["t"]), mode=0, warp=100)
+            if reached(obs):
+                over(True, "orbit one revolution after braking")
                 return command(sim.seq, 0.2)
-            flight["braking_ahead"] = man.get("braking_ahead")
-            take(man)
+            flight["phase"] = "free"
+        if flight["phase"] == "coast" and obs["t"] >= flight["until"] - 1:
+            flight["phase"] = "free"
+        if flight["phase"] == "free":
+            decide(sim.obs)
         obs = sim.obs
+        if flight["phase"] == "coast":
+            left = flight["until"] - obs["t"]
+            return command(sim.seq, max(1.0, min(3600.0, left)), mode=0, warp=1000 if left > T["warp_100_above_s"] else 10)
         if flight["phase"] == "wait":
             man, left = flight["man"], flight["man"]["start_t"] - obs["t"]
             mode = moon.MODES[man["direction"]]
+            if left < -T["min_wait_s"]:                              # the start was missed: choose again from here
+                say({"start_missed_by_s": round(-left)})
+                flight["phase"] = "free"
+                return command(sim.seq, 0.2)
             if left > T["warp_100_above_s"]:
                 return command(sim.seq, min(3600.0, 0.5 * left), mode=0, warp=100)
             if left > T["warp_10_above_s"]:
