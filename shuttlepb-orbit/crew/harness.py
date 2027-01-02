@@ -273,10 +273,14 @@ class Simulator:
                     raise
                 time.sleep(0.001)
 
+    def instruments(self):
+        """obs.json as it stands. The simulator is a Windows program: names in it, such as Peenemünde, are cp1252."""
+        return json.loads((self.io / "obs.json").read_text(encoding="cp1252", errors="replace"))
+
     def catch_up(self):
         """Take an observation the plugin published unasked (its wait for a held command ran out)."""
         try:
-            obs = json.loads((self.io / "obs.json").read_text())
+            obs = self.instruments()
         except (OSError, ValueError):
             return
         if obs["seq"] != self.seq:
@@ -287,7 +291,7 @@ class Simulator:
         heard = time.time()
         while True:
             try:
-                obs = json.loads((self.io / "obs.json").read_text())
+                obs = self.instruments()
             except (OSError, ValueError):
                 obs = None
             if obs and obs["seq"] != self.seq:
