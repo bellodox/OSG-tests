@@ -275,7 +275,7 @@ def main():
     def proposals(kind, best, last, tried, repeat, scale, may_ask, found, seen):
         """System 1: the next burns to rehearse, from the moves OSG holds. Returns [(burn, by, change, size, asked)]."""
         k, batch = KINDS[kind], []
-        while True:
+        for _ in range(12):                                     # once through every fineness, never for ever
             open_ = {}
             for name, move in R["moves"].items():
                 sizes = {}
@@ -297,6 +297,8 @@ def main():
             batch.append((open_[repeat[0]].pop(repeat[1]), "reflex", repeat[0], repeat[1], None))
             if not open_[repeat[0]]:
                 del open_[repeat[0]]
+        if not open_ and not may_ask:                           # every change from here is known to fail
+            return batch
         options = {o: "tried {} better {}".format(*helped[kind].get(o, (0, 0))) for o in open_}
         if may_ask:
             options["ask the commander"] = "System 2 thinks it over with its tools: slow"
@@ -322,6 +324,8 @@ def main():
                 for d in moon.MODES for i in range(1, n + 1) for j in range(1, n + 1)]
         fresh = [v for v in grid if spot(v) not in tried]
         sample = fresh[len(tried) % 7::7][:8] or fresh[:8]
+        if not sample:                                          # the whole spread is known to fail
+            return []
         names = {f"{d} x={x:.0f} dv={dv:.0f}": (d, x, dv) for d, x, dv in sample}
         chosen, _ = mind.pick(f"{seen}{kind} burn with nothing known. Which to try?", dict.fromkeys(names, "untried"), together)
         return [(names[n], "laya", "", "", None) for n in chosen]
@@ -340,7 +344,12 @@ def main():
         # System 1 recalls: burns that reached the goal in the most similar situations, and what else to read.
         records = flown(kind)
         failed = {spot(burn_of(g, kind)) for g in records if not g["ok"]}
-        near = memory.ask({"op": "nearest", "burn": kind, "sit": sit, "n": 200}).get("items", [])
+        near = memory.ask({"op": "nearest", "burn": kind, "sit": sit, "n": 1000}).get("items", [])
+        # what already failed here is not tried again; "too early" and "no braking found" can still change
+        dead = {spot((c["direction"], c["x"], c["dv"])) for c in near
+                if c["similarity"] >= R["same_situation"] and c["score"] > 0
+                and not c["text"].startswith("too early") and not c["text"].endswith("no braking found")}
+        tried |= dead
         near.sort(key=lambda c: (c["score"], -c["similarity"]))           # full hits first, then the nearest misses
         known = [burn_of(g, kind) for g in reversed(records) if g["ok"]]
         known += [(c["direction"], c["x"], c["dv"]) for c in near if c["score"] < 1e6]
@@ -355,7 +364,7 @@ def main():
                 break
             if quick and not known:         # memory has none that reaches in time: search, with time to think
                 quick, run = False, rehearsal(kind, state, t, fuel, lead)
-                known, best, tried = [best[1]] if best else [], None, set()
+                known, best, tried = [best[1]] if best else [], None, set(dead)
             batch, known = [(v, "memory", "", "", None) for v in known[:together]], known[together:]
             if pending and pending[0].done():
                 thought, *slot = pending
@@ -393,7 +402,7 @@ def main():
                 tried.add(spot(v))
                 count += 1
                 score, text, braking = res["score"], res["text"], None
-                if kind == "departure" and score == 0:      # it would do: now the braking that follows it
+                if kind == "departure" and score == 0 and not done:      # it would do: now the braking that follows it
                     braking = plan("braking", res["after"], res["after_t"], res["fuel"], ahead=True, stop=stop)
                     if not braking:
                         score, text = 200.0, text + ", no braking found"
@@ -415,8 +424,7 @@ def main():
                 say({"rehearsal": kind, "direction": v[0], KINDS[kind]["x"]: round(v[1], 3), "dv": round(v[2], 3),
                      "by": who, "change": change, "size": size, "result": text, "better": int(better)})
                 if score == 0:
-                    done = True
-                    break
+                    done = True                             # the rest of the batch is still recorded
             if cases[new:]:     # kept at once: a search that fails or is cut off loses nothing
                 memory.note("pilot", "cases", json.dumps({"burn": kind, "sit": [round(s, 4) for s in sit], "run": a.run,
                             "cases": cases[new:]}, separators=(",", ":")))
@@ -456,9 +464,11 @@ def main():
         stats[man["kind"]] += 1
         say({man["kind"]: done})
 
-    def over(ok, why):
+    def over(ok, why, cut=False):
         """The flight has ended. What it taught is stored for the next one, whether it reached the goal or not."""
         obs = sim.obs
+        if cut:                                              # unfinished, not failed: the last choice is not judged
+            flight["decision"] = None
         judge({**facts_of(obs), **({} if ok else {"moon_orbit": 0, "pass_km": 1e6})})
         sim.store_path(memory)
         if ok:                                               # the goal was reached: what led there gets the credit
@@ -471,7 +481,7 @@ def main():
         took = {"crew_s": round(time.time() - wall), "ship_h": round((obs["t"] - (sim_t or obs["t"])) / 3600, 2),
                 "system2_s": round(held_s[0] - flight["held"]), "rehearsals": stats["rehearsals"] - flight["rehearsed"]}
         # against the fastest earlier flight that reached the goal, by any crew that used this memory
-        earlier = [g["took"]["crew_s"] for g in memory.recall("crossing2", 10 ** 6) if g.get("orbit") and g.get("took")]
+        earlier = [g["took"]["crew_s"] for g in memory.recall("crossing2", 10 ** 6) if isinstance(g, dict) and g.get("orbit") and g.get("took")]
         took["fastest_before_s"] = min(earlier, default=None)
         stats["flight_times"].append({"orbit": ok, **took})
         stats["flights"] += 1
@@ -480,12 +490,13 @@ def main():
         stats["best_in_a_row"] = max(stats["best_in_a_row"], stats["in_a_row"])
         burns = "; ".join(f"{b['kind']} {b['direction']} {KINDS[b['kind']]['x']} {b[KINDS[b['kind']]['x']]:.1f} "
                           f"dv {b['dv']:.1f} gave: {b['result']}" for b in flight["burns"])
-        memory.note("pilot", "lesson", f"Moon crossing {'succeeded' if ok else 'FAILED'}: {why}. Moon "
-                    f"{obs['tgt_dist_km']:.0f} km from the ship at the end. Burns: {burns or 'none flown'}. It took the crew "
-                    f"{took['crew_s']} s and {took['rehearsals']} rehearsals, {took['ship_h']} h of ship time.",
+        memory.note("pilot", "lesson", f"Moon crossing {'succeeded' if ok else 'UNFINISHED' if cut else 'FAILED'}: {why}. It took the crew "
+                    f"{took['crew_s']} s and {took['rehearsals']} rehearsals, {took['ship_h']} h of ship time. Moon "
+                    f"{obs['tgt_dist_km']:.0f} km from the ship at the end. Burns: {burns or 'none flown'}.",
                     "success" if ok else "failure", "ShuttlePB Earth orbit to Moon orbit",
                     [f"agent:action:{k}" for k in sorted({b["kind"] for b in flight["burns"]} | {"coast"})])
-        done = {"orbit": ok, "why": why, "took": took, "burns": flight["burns"], "in_a_row": stats["in_a_row"],
+        done = {"orbit": ok, "why": why, "took": took, "burns": [[b["kind"], b["ok"]] for b in flight["burns"][-200:]],
+                "in_a_row": stats["in_a_row"],
                 "pe_km": obs.get("tgt_pe_km"), "ap_km": obs.get("tgt_ap_km"), "run": a.run}
         memory.note("pilot", "crossing2", json.dumps(done), "success" if ok else "failure")
         say({"flight": done})
@@ -584,6 +595,9 @@ def main():
             if left < -T["min_wait_s"]:                              # the start was missed: choose again from here
                 say({"start_missed_by_s": round(-left)})
                 flight["decision"] = None                    # the burn was not flown: not judged
+                memory.note("pilot", "lesson", f"{man['kind']} burn {man['direction']} dv {man['dv']:.0f} was NOT flown: "
+                            f"it was found {-left:.0f} s after its start time.", "failure",
+                            f"{man['kind']} burn start missed", [f"agent:action:{man['kind']}"])
                 flight["phase"] = "free"
                 return command(sim.seq, 0.2)
             if left > T["warp_100_above_s"]:
@@ -600,9 +614,13 @@ def main():
             return command(sim.seq, seconds, main=1, mode=mode)
         return command(sim.seq, 0.2)
 
-    while time.time() < deadline and stats["in_a_row"] < goal["in_a_row"]:
-        sim.read()
-        sim.send(step())
+    try:
+        while time.time() < deadline and stats["in_a_row"] < goal["in_a_row"]:
+            sim.read()
+            sim.send(step())
+    finally:                                                 # whatever ends the run, the flight under way is saved
+        if flight["phase"] not in ("start", "restoring"):
+            over(False, "the run ended during the flight", cut=True)
 
     sim.store_path(memory)
     mind.train(wait=True)                                   # a training still running is finished and kept
