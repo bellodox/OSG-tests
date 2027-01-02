@@ -218,7 +218,7 @@ the low side over 50 km and the peak under 1000 km, still there one revolution l
 |---|---|
 | System 0 | Plugin and code: wait, turn with the autopilot, burn, cut off |
 | System 1 | Laya: sees the instruments, what coasting leads to and what OSG holds, and chooses the action (coast, departure, correction, braking, trim). It learns from what each choice gained (no change teaches nothing), after every flight, and a successful flight credits the choices on the way. A flight cut off by the end of the run is saved as unfinished, and what failed in the same situation is not tried again. Then it searches the burn. A remembered burn that reaches the goal goes to System 0 at once (only the time to turn the ship); otherwise near misses from the most alike situations, then small changes, with 15 minutes to think |
-| System 2 | Granite: only when nothing is known, the search brings no gain, or System 1 asks. It saves nothing itself: no memory write, no OSG Compute publication |
+| System 2 | Granite: only when nothing is known, the search brings no gain, or System 1 asks. It stores its findings in OSG Multi (`remember`, marked as its hypothesis) and may publish checked calculations in OSG Compute |
 
 **What OSG does:** OSG Compute (`osg_mission`, Compute.19) rehearses each burn (start time, burn, result), forecasts,
 scores and lists the next burns to try. OSG Multi holds the rules, including how each kind of burn is started and judged and how a flight can end
@@ -234,7 +234,8 @@ manual) are linked records in OSG Multi, read with GraphRAG: by words, by meanin
 Rules come from `crew/rules.json`; a higher `version` replaces them.
 
 **Learning:** every choice and its gain, every rehearsal (failed searches too), every flown burn, each flight's lesson
-and path, and the time each flight took go into OSG Multi. Only code writes what happened; Granite cannot.
+and path, and the time each flight took go into OSG Multi. Code writes what happened; Granite adds its findings as hypotheses. System 1's training
+examples are in OSG Multi too; only its trained layers stay a file.
 
 **Starting it** (words in `shuttlepb-orbit/trigger`): `moon` runs it; `NN minutes` sets the length; `empty records`
 starts with no flight experience; `learned only` turns off Granite and the blind search over untried burns, so System 1

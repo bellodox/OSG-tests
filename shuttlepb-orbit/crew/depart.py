@@ -89,7 +89,7 @@ def main():
     thinker = ThreadPoolExecutor(1)                     # System 2 thinks beside System 1
     helper = ThreadPoolExecutor(1)                      # the crew prepares while the ship coasts
     preparing, enough = [None], threading.Event()
-    mind = System1(data, out, record, log, LIMIT["train_after"])
+    mind = System1(data, memory, out, record, log, LIMIT["train_after"])
     sim = Simulator(a.io)
     stats = {"flights": 0, "departure": 0, "correction": 0, "braking": 0, "trim": 0, "orbits": 0, "in_a_row": 0,
              "best_in_a_row": 0, "rehearsals": 0, "memory": 0, "granite": 0, "laya": 0, "reflex": 0, "trainings": 0, "flight_times": []}

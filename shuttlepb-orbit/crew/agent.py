@@ -15,13 +15,19 @@ from harness import http_json
 import moon
 
 
+def example(state, criteria, probabilities):
+    """One training row of Laya: a question as asked and what the answer should have been."""
+    return {"state": state, "questions": {"a": {"type": "choice", "instructions": state, "criteria": criteria}},
+            "gold": {"a": {"probabilities": probabilities}}}
+
+
 class System1:
     """Laya. Its decision layers learn from every pick's outcome and are swapped in during the run."""
-    def __init__(self, data, out, record, log, train_after):
+    def __init__(self, data, memory, out, record, log, train_after):
         import laya
         import learn_laya
         self.laya, self.record, self.log, self.out, self.train_after = laya, record, log, Path(out), train_after
-        self.heads, self.stored = Path(data) / "laya_heads.safetensors", Path(data) / "laya_examples.jsonl"
+        self.memory, self.heads = memory, Path(data) / "laya_heads.safetensors"
         self.model = None
         if self.heads.exists():                          # what earlier runs taught it
             try:
@@ -29,9 +35,10 @@ class System1:
             except Exception as e:
                 log({"laya_error": repr(e)})
         self.model = self.model or laya.load("convaiinnovations/laya-multilingual")
-        self.rows = {}
-        if self.stored.exists():
-            self.rows = {r["state"]: r for r in map(json.loads, self.stored.read_text().splitlines())}
+        self.rows, self.unsaved = {}, {}
+        for batch in memory.recall("examples", 10 ** 6):  # what earlier flights taught, kept in OSG Multi
+            if isinstance(batch, list):
+                self.rows.update((e[0], example(*e)) for e in batch)
         self.new, self.training, self.trainings = 0, None, 0
 
     def pick(self, question, options, k=1):
@@ -54,17 +61,26 @@ class System1:
         p = {o: 0.9 / len(share) if rest else 1 / len(share) for o in share}
         p.update({o: 0.1 / len(rest) for o in rest})
         state = q["a"]["instructions"]
-        self.rows[state] = {"state": state, "questions": q, "gold": {"a": {"probabilities": p}}}
+        self.rows[state] = self.unsaved[state] = example(state, q["a"]["criteria"], p)
         self.new += 1
 
     def save(self):
-        rows = list(self.rows.values())
-        kept = [r for r in rows if r["state"].endswith("What now?")][-200:]
-        kept += [r for r in rows if not r["state"].endswith("What now?")][-200:]
-        self.stored.write_text("".join(json.dumps(r) + "\n" for r in kept))
+        """The new examples go into OSG Multi, in records that fit the size of its notes."""
+        rows, self.unsaved = list(self.unsaved.values()), {}
+        batch = []
+        for r in rows:
+            e = [r["state"], r["questions"]["a"]["criteria"], r["gold"]["a"]["probabilities"]]
+            if batch and len(json.dumps(batch + [e], separators=(",", ":"))) > 5900:
+                self.memory.note("laya", "examples", json.dumps(batch, separators=(",", ":")))
+                batch = []
+            batch.append(e)
+        if batch:
+            self.memory.note("laya", "examples", json.dumps(batch, separators=(",", ":")))
 
     def train(self, wait=False, now=False):
         """Train beside the flying; take the new layers over when ready. now: do not wait for a full batch."""
+        if wait or now:                          # a flight's end: what it taught is in OSG even if no training follows
+            self.save()
         if self.training:
             process, out, began = self.training
             if wait:
@@ -113,6 +129,9 @@ def tools():
     _tool("osg_multi", "Any other OSG Multi operation: context {query, tokens}; recent {run, attempt, n} and range "
           "{run, attempt, from, n} flight samples; events {n}; streams {} lists the stored flights; similar "
           "{state, n, least} past situations.", {"op": TEXT, "args": {"type": "object"}}, ("op",)),
+    _tool("remember", "Write a finding of yours into OSG Multi, for later flights and other setups: what you found, when "
+          "it holds and how you know. It is stored as your hypothesis; memory_graph finds it.",
+          {"topic": TEXT, "finding": TEXT}, ("topic", "finding")),
     _tool("osg_schema", "Arguments of one OSG Compute tool.", {"tool": TEXT}, ("tool",)),
     _tool("osg_call", "Run one OSG Compute tool.", {"tool": TEXT, "args": {"type": "object"}}, ("tool", "args")),
     _tool("forecast", "Rehearse one burn with OSG Compute from the present state.",
@@ -133,7 +152,7 @@ class System2:
         self.fly, self.say, self.obs, self.calls = fly, say, None, 0
         self.tools, self.quit = tools(), threading.Event()
         self.system = rules["commander"] + "\nOSG Compute tools (osg_schema gives a tool's arguments, osg_call runs it):\n" + \
-            "\n".join(f"{n}: {t.get('description', '')[:120]}" for n, t in compute.tools.items() if n != "osg_compute_publish")
+            "\n".join(f"{n}: {t.get('description', '')[:120]}" for n, t in compute.tools.items())
 
     # ---- System 2 ----
     def tool(self, name, args):
@@ -143,14 +162,17 @@ class System2:
             if args["op"] not in ("context", "recent", "range", "events", "streams", "similar"):
                 return {"error": "unknown operation"}
             return self.memory.ask({**(args.get("args") or {}), "op": args["op"]})
+        if name == "remember":
+            topic, finding = str(args["topic"]).strip()[:200], str(args["finding"]).strip()[:1500]
+            if not topic or not finding:
+                return {"error": "topic and finding are needed"}
+            r = self.memory.note("granite", "lesson", f"Granite (System 2), hypothesis: {finding}", "open",
+                                 f"System 2 finding: {topic}")
+            return {"stored": r["ok"]}
         if name == "osg_schema":
             return self.compute("schema", {"name": args["tool"]})
         if name == "osg_call":
-            given = args.get("args") or {}
-            # every write into OSG Compute, claims in its proof ledger included, needs "publish"
-            if args["tool"] == "osg_compute_publish" or given.get("publish") not in (None, False):
-                return {"error": "System 2 saves nothing: what is kept is recorded from instruments and calculations"}
-            return self.compute(args["tool"], given)
+            return self.compute(args["tool"], args.get("args") or {})
         if name == "forecast":
             o, direction = self.obs, args["direction"]
             best = moon.forecast(self.compute, moon.state_of(o), 6 * 86400.0, wait_s=max(0.0, float(args["wait_s"])),
