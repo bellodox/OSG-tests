@@ -98,7 +98,7 @@ def main():
     mind = System1(data, out, record, log, LIMIT["train_after"])
     sim = Simulator(a.io)
     stats = {"flights": 0, "departure": 0, "correction": 0, "braking": 0, "trim": 0, "orbits": 0, "in_a_row": 0,
-             "best_in_a_row": 0, "rehearsals": 0, "memory": 0, "granite": 0, "laya": 0, "reflex": 0, "trainings": 0}
+             "best_in_a_row": 0, "rehearsals": 0, "memory": 0, "granite": 0, "laya": 0, "reflex": 0, "trainings": 0, "flight_times": []}
     helped = {k: {} for k in KINDS}                     # change -> [rehearsed, better], from all runs
     for r in memory.recall("rehearsals", 10 ** 6):
         for name, (tried_n, better_n) in r.get("helped", {}).items():
@@ -399,7 +399,7 @@ def main():
 
     # ---- flying: one simulator, one flight after another ----
     flight = {"attempt": None, "phase": "start", "burns": [], "man": None, "checked": 0.0, "until": 0.0,
-              "fixes": 0, "left_at": 0.0, "decision": None, "chosen": []}
+              "fixes": 0, "left_at": 0.0, "decision": None, "chosen": [], "began": (time.time(), None), "rehearsed": 0, "held": 0.0}
 
     def learn(ok, result, more):
         man = flight["man"]
@@ -417,6 +417,13 @@ def main():
         for q, choice in flight["chosen"] if ok else []:    # the flight reached the goal: all its choices were good
             mind.learned(q, {choice: True})
         mind.save()
+        wall, sim_t = flight["began"]
+        took = {"crew_s": round(time.time() - wall), "ship_h": round((obs["t"] - (sim_t or obs["t"])) / 3600, 2),
+                "system2_s": round(held_s[0] - flight["held"]), "rehearsals": stats["rehearsals"] - flight["rehearsed"]}
+        # against the fastest earlier flight that reached the goal, by any crew that used this memory
+        earlier = [g["took"]["crew_s"] for g in memory.recall("crossing2", 10 ** 6) if g.get("orbit") and g.get("took")]
+        took["fastest_before_s"] = min(earlier, default=None)
+        stats["flight_times"].append({"orbit": ok, **took})
         stats["flights"] += 1
         stats["orbits"] += int(ok)
         stats["in_a_row"] = stats["in_a_row"] + 1 if ok else 0
@@ -424,9 +431,10 @@ def main():
         burns = "; ".join(f"{b['kind']} {b['direction']} {KINDS[b['kind']]['x']} {b[KINDS[b['kind']]['x']]:.1f} "
                           f"dv {b['dv']:.1f} gave: {b['result']}" for b in flight["burns"])
         memory.note("pilot", "lesson", f"Moon crossing {'succeeded' if ok else 'FAILED'}: {why}. Moon "
-                    f"{obs['tgt_dist_km']:.0f} km from the ship at the end. Burns: {burns or 'none flown'}.",
+                    f"{obs['tgt_dist_km']:.0f} km from the ship at the end. Burns: {burns or 'none flown'}. It took the crew "
+                    f"{took['crew_s']} s and {took['rehearsals']} rehearsals, {took['ship_h']} h of ship time.",
                     "success" if ok else "failure", "ShuttlePB Earth orbit to Moon orbit")
-        done = {"orbit": ok, "why": why, "burns": flight["burns"], "in_a_row": stats["in_a_row"],
+        done = {"orbit": ok, "why": why, "took": took, "burns": flight["burns"], "in_a_row": stats["in_a_row"],
                 "pe_km": obs.get("tgt_pe_km"), "ap_km": obs.get("tgt_ap_km"), "run": a.run}
         memory.note("pilot", "crossing2", json.dumps(done), "success" if ok else "failure")
         say({"flight": done})
@@ -487,7 +495,8 @@ def main():
             evaluate()
         obs = sim.obs
         if flight["phase"] == "start":
-            flight.update(burns=[], man=None, left_at=0.0, decision=None, chosen=[])
+            flight.update(burns=[], man=None, left_at=0.0, decision=None, chosen=[], began=(time.time(), None),
+                          rehearsed=stats["rehearsals"], held=held_s[0])
             sim.send(restore_line(obs, R["start"]["moon_ahead_deg"], R["start"]), "restore.txt")
             flight["phase"], flight["attempt"] = "restoring", obs["attempt"]
             return command(sim.seq, 0.2)
@@ -495,6 +504,7 @@ def main():
             if obs["attempt"] == flight["attempt"]:
                 return command(sim.seq, 0.2)
             flight["attempt"], flight["phase"] = obs["attempt"], "free"
+            flight["began"] = (flight["began"][0], obs["t"])
         if flight["phase"] == "holding":
             if obs["t"] < flight["until"] - 1:
                 return command(sim.seq, min(600.0, flight["until"] - obs["t"]), mode=0, warp=100)
