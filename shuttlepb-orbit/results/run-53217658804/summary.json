@@ -1,0 +1,17 @@
+{
+ "goal": "moon-orbit",
+ "flights": 0,
+ "departure": 0,
+ "correction": 0,
+ "braking": 0,
+ "trim": 0,
+ "orbits": 0,
+ "in_a_row": 0,
+ "best_in_a_row": 0,
+ "rehearsals": 98,
+ "granite": 1,
+ "laya": 54,
+ "reflex": 43,
+ "mastered": false,
+ "osg_notes_total": 273
+}
