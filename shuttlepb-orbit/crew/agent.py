@@ -133,7 +133,7 @@ class System2:
         self.fly, self.say, self.obs, self.calls = fly, say, None, 0
         self.tools, self.quit = tools(), threading.Event()
         self.system = rules["commander"] + "\nOSG Compute tools (osg_schema gives a tool's arguments, osg_call runs it):\n" + \
-            "\n".join(f"{n}: {t.get('description', '')[:120]}" for n, t in compute.tools.items())
+            "\n".join(f"{n}: {t.get('description', '')[:120]}" for n, t in compute.tools.items() if n != "osg_compute_publish")
 
     # ---- System 2 ----
     def tool(self, name, args):
@@ -146,7 +146,11 @@ class System2:
         if name == "osg_schema":
             return self.compute("schema", {"name": args["tool"]})
         if name == "osg_call":
-            return self.compute(args["tool"], args.get("args") or {})
+            given = args.get("args") or {}
+            # every write into OSG Compute, claims in its proof ledger included, needs "publish"
+            if args["tool"] == "osg_compute_publish" or given.get("publish") not in (None, False):
+                return {"error": "System 2 saves nothing: what is kept is recorded from instruments and calculations"}
+            return self.compute(args["tool"], given)
         if name == "forecast":
             o, dv = self.obs, float(args["dv"])
             state = moon.state_of(o)
