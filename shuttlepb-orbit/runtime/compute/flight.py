@@ -110,7 +110,7 @@ def _coast(gm, state, seconds, watch, stop_past, b):
         gone = best is not None and ((best['height_m'] < 0 and not stop_past) or
                (stop_past and math.dist(state[0][0:3], state[body][0:3]) - radius > best['height_m'] + 3e7))
         if t >= seconds - 1e-6 or gone or steps >= MAX_STEPS:
-            return state, best, t, steps
+            return state, best, t, steps, t < seconds - 1e-6 and not gone
 
 
 def heading(seen, way_of):
@@ -132,9 +132,13 @@ def heading(seen, way_of):
 def _burn(gm, state, burn, watch, b, parts=12):
     """A burn cut into parts, each a push in the middle of a short coast. Returns state, mass left, seconds."""
     exhaust, thrust, mass, dv = burn['exhaust_m_s'], burn['thrust_n'], burn['mass_kg'], burn['dv_m_s']
+    dry = burn.get('dry_kg', 0.0)                          # the ship without fuel: the engine cannot burn that
+    short = dry > 0 and mass * math.exp(-dv / exhaust) < dry - 1e-9
+    if short:
+        dv = exhaust * math.log(max(1.0, mass / dry))
     seconds = mass * (1 - math.exp(-dv / exhaust)) * exhaust / thrust
     step = seconds / parts
-    state = _coast(gm, state, step / 2, watch, False, b)[0]
+    state, _, _, _, cut = _coast(gm, state, step / 2, watch, False, b)
     for part in range(parts):
         left = mass - thrust / exhaust * step
         push = exhaust * math.log(mass / left)
@@ -152,9 +156,10 @@ def _burn(gm, state, burn, watch, b, parts=12):
             way = [math.cos(nose) * way[a] + math.sin(nose) * out[a] / n for a in range(3)]
         for a in range(3):
             s[3 + a] += push * way[a]
-        state = _coast(gm, state, step if part < parts - 1 else step / 2, watch, False, b)[0]
+        state, _, _, _, more = _coast(gm, state, step if part < parts - 1 else step / 2, watch, False, b)
+        cut = cut or more
         mass = left
-    return state, mass, seconds
+    return state, mass, seconds, short, cut
 
 
 def _orbit(gm, state, watch):
@@ -203,9 +208,15 @@ def run(args, b):
         req(0 <= burn.get('body', 0) < len(bodies), 'burn.body must name a body')
         if burn['direction'] == 'against_body':
             req(burn.get('body', 0) >= 1, 'against_body needs burn.body')
-        state, mass, seconds = _burn(gm, state, burn, watch, b)
+        state, mass, seconds, short, cut = _burn(gm, state, burn, watch, b)
         out['mass_kg'], out['burn_s'] = mass, seconds
-    state, best, elapsed, steps = _coast(gm, state, float(args['seconds']), watch, args.get('stop_past', False), b)
+        if short:
+            out['dry'] = True
+        if cut:
+            out['cut_short'] = True
+    state, best, elapsed, steps, cut = _coast(gm, state, float(args['seconds']), watch, args.get('stop_past', False), b)
+    if cut:
+        out['cut_short'] = True
     out.update({'vessel': {'r': state[0][0:3], 'v': state[0][3:6]},
                 'bodies': [{'r': s[0:3], 'v': s[3:6]} for s in state[1:]], 'elapsed_s': elapsed, 'steps': steps})
     if watch:

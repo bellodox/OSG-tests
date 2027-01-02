@@ -203,6 +203,8 @@ def main():
                    [{"elementId": about["elementId"], "version": about["version"]}])
         return outcome
 
+    turns = {}                                          # which parts of a situation go round a full circle
+
     def situation(kind, state, fuel):
         """What a burn is chosen in, as OSG Compute gives it: used to find similar cases in OSG Multi."""
         if KINDS[kind]["start"] == "angle":
@@ -212,12 +214,16 @@ def main():
             of, ahead = "pass", moon.forecast(compute, state, horizon)
             seen = {"pass_km": ahead["pass_km"], "speed_m_s": ahead["speed_m_s"], "pass_in_s": ahead["pass_in_s"],
                     "r": list(state[0:3]), "v": list(state[3:6]), "tgt_r": list(state[6:9]), "tgt_v": list(state[9:12])}
-        return sums("features", {"of": of, "state": {**seen, "fuel_kg": fuel}, "scales": S})["features"]
+        out = sums("features", {"of": of, "state": {**seen, "fuel_kg": fuel}, "scales": S})
+        turns[kind] = out.get("turns", [])
+        return out["features"]
 
     # ---- what System 1 sees, and the action it chooses ----
     def facts_of(obs):
         """The instruments, and what OSG Compute says comes of doing nothing."""
         best = moon.forecast(compute, moon.state_of(obs), horizon)
+        if best.get("cut_short"):                       # the step limit: what follows covers less than the horizon
+            say({"forecast_cut_short": True})
         bound = obs["tgt_ecc"] < 1 and obs["tgt_dist_km"] < T["near_moon_km"]
         return {"alt_km": obs["alt_m"] / 1000, "ecc": obs["ecc"], "fuel_kg": obs["fuel_kg"],
                 "tgt_dist_km": obs["tgt_dist_km"], "tgt_speed": obs["tgt_speed"], "moon_orbit": int(bound),
@@ -388,7 +394,7 @@ def main():
         # System 1 recalls: burns that reached the goal in the most similar situations, and what else to read.
         records = flown(kind)
         failed = {spot(burn_of(g, kind)) for g in records if not g["ok"]}
-        near = memory.ask({"op": "nearest", "burn": kind, "sit": sit, "n": 10 ** 6}).get("items", [])
+        near = memory.ask({"op": "nearest", "burn": kind, "sit": sit, "turns": turns[kind], "n": 10 ** 6}).get("items", [])
         # what already failed here is not tried again; "too early" and "no braking found" can still change
         dead = {spot((c["direction"], c["x"], c["dv"])) for c in near
                 if c["similarity"] >= R["same_situation"] and c["score"] > 0

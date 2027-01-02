@@ -57,7 +57,9 @@ class System1:
         """good: {option picked: whether it led to something better}."""
         options = list(q["a"]["criteria"])
         won = [o for o, better in good.items() if better]
-        share = won or [o for o in options if o not in good] or options
+        if not won:                  # nothing worked: no option is marked good for that (the failure stays in OSG)
+            return
+        share = won
         rest = [o for o in options if o not in share]
         p = {o: 0.9 / len(share) if rest else 1 / len(share) for o in share}
         p.update({o: 0.1 / len(rest) for o in rest})
@@ -197,7 +199,8 @@ class System2:
             best = moon.forecast(self.compute, moon.state_of(o), 6 * 86400.0, wait_s=max(0.0, float(args["wait_s"])),
                                  burn=moon.push(float(args["dv"]), o["fuel_kg"], direction), near_m=6e7)
             return {"closest_to_moon_km": round(best["pass_km"]), "in_h": round(best["pass_in_s"] / 3600, 1),
-                    "braking_needed_m_s": round(best["capture_m_s"]), "orbit_round_moon_now": best["orbit"]}
+                    "braking_needed_m_s": round(best["capture_m_s"]), "orbit_round_moon_now": best["orbit"],
+                    **{k: True for k in ("dry", "cut_short") if best.get(k)}}
         if name == "fly":
             self.obs = self.fly(args)
             return {k: self.obs.get(k) for k in ("t", "alt_m", "tgt_dist_km", "tgt_speed", "tgt_pe_km", "tgt_ap_km",

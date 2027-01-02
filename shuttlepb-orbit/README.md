@@ -229,7 +229,7 @@ System 2 can replay earlier runs' talk. System 0's engine timing and steering st
 OSG Compute, and the verdict (confirmed, confirmed without braking, refuted or unchecked) is sent back over the radio
 and stored with the finding. Only the burn is checked: the rest of a finding's text stays an unchecked hypothesis.
 
-**What OSG does:** OSG Compute (`osg_mission`, Compute.21) rehearses each burn (start time, burn, result), forecasts,
+**What OSG does:** OSG Compute (`osg_mission`, Compute.22) rehearses each burn (start time, burn, result), forecasts,
 scores and lists the next burns to try. OSG Multi holds the rules, including how each kind of burn is started and judged and how a flight can end
 in failure. System 1 reads the lessons GraphRAG finds. The harness keeps the search, the flight steps and the commands
 to the ship.

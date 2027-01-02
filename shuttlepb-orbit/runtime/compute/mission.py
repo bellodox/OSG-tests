@@ -39,6 +39,8 @@ def _fly(system, seconds, b, burn=None, stop_past=False):
     out = flight.run(args, b)
     after = {**system, 'vessel': out['vessel'],
              'bodies': [system['bodies'][0], *({**was, **now} for was, now in zip(system['bodies'][1:], out['bodies']))]}
+    if out.get('cut_short'):                                 # every flight that starts from here inherits it
+        after['cut_short'] = True
     return after, out
 
 
@@ -58,7 +60,7 @@ def _later(system, seconds, b):
 def _burn(system, burn, about_target):
     """The burn as osg_flight takes it: about the target when asked or when braking against it."""
     way, about = burn['direction'], about_target or burn['direction'] == 'against_target'
-    out = {k: burn[k] for k in ('dv_m_s', 'mass_kg', 'thrust_n', 'exhaust_m_s')}
+    out = {k: burn[k] for k in ('dv_m_s', 'mass_kg', 'thrust_n', 'exhaust_m_s', 'dry_kg') if k in burn}
     out.update(direction='against_body' if way == 'against_target' else way, body=1 if about else 0)
     if way == 'prograde' and not about:
         out['nose_out_rad'] = burn.get('nose_out_rad', 0.0)
@@ -88,9 +90,17 @@ def rehearse(a, b):
     before = _later(system, wait, b)
     about = a.get('about_target', False) or _near(before, a['near_m'])
     after, out = _fly(before, 0.0, b, _burn(before, a['burn'], about))
+    unknown = {'score': None, 'text': 'the forecast was cut off before its end', 'wait_s': wait}
+    if after.get('cut_short'):
+        return unknown
+    if out.get('dry'):
+        return {'score': a['too_early'] + x, 'text': 'not enough fuel for it', 'wait_s': wait}
     made = {'wait_s': wait, 'burn_s': out['burn_s'], 'mass_kg': out['mass_kg'], 'after': after}
     if a['judge'] == 'pass':
-        miss = _fly(after, a['horizon_s'], b, stop_past=True)[1]['closest']['height_m'] / 1000
+        ahead = _fly(after, a['horizon_s'], b, stop_past=True)[1]
+        if ahead.get('cut_short'):
+            return unknown
+        miss = ahead['closest']['height_m'] / 1000
         return {**made, 'score': error({'pass_km': miss}, a['bands']), 'text': f'passes {miss:.0f} km from the Moon\'s surface'}
     o = out['orbit']
     low, peak = o['low_m'] / 1000, (o['peak_m'] or 0) / 1000
@@ -108,10 +118,12 @@ def forecast(a, b):
     if 'burn' in a:
         burn = _burn(system, a['burn'], a.get('about_target', False) or _near(system, a.get('near_m', 0.0)))
     after, now = _fly(system, 0.0, b, burn)
-    best = _fly(after, a.get('horizon_s', 0.0), b, stop_past=True)[1]['closest']
+    ahead = _fly(after, a.get('horizon_s', 0.0), b, stop_past=True)[1]
+    best = ahead['closest']
+    flags = {k: True for k, on in (('dry', burn and now.get('dry')), ('cut_short', after.get('cut_short') or ahead.get('cut_short'))) if on}
     return {'tgt_dist_km': math.dist(after['vessel']['r'], after['bodies'][1]['r']) / 1000, 'pass_km': best['height_m'] / 1000, 'pass_in_s': best['in_s'], 'speed_m_s': best['speed_m_s'],
             'capture_m_s': best.get('capture_dv_m_s', 0.0), 'angle_deg': now['angle_deg'], 'period_s': now['period_s'],
-            'orbit': now['orbit'], 'after': after, **({'burn_s': now['burn_s'], 'mass_kg': now['mass_kg']} if burn else {})}
+            'orbit': now['orbit'], 'after': after, **flags, **({'burn_s': now['burn_s'], 'mass_kg': now['mass_kg']} if burn else {})}
 
 
 def _spot(v):
@@ -194,7 +206,7 @@ def features(v):
         out = [round(min(1.0, max(0.0, x)), 4) for x in (
             f['tgt_dist_km'] * 1000 / s['distance_m'], f['ecc'], math.log10(1 + max(0.0, f['pass_km'])) / 6,
             f['capture_m_s'] / s['pass_speed_m_s'], f['fuel_kg'] / s['fuel_kg'], f['moon_orbit'])]
-    return {'features': out}
+    return {'features': out, **({'turns': [1]} if v['of'] == 'angle' else {})}   # turns: parts of a full circle
 
 
 def span(v):

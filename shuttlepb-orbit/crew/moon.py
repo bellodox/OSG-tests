@@ -38,7 +38,7 @@ def state_from(s):
 
 
 def push(dv, fuel, direction):
-    return {"dv_m_s": dv, "mass_kg": EMPTY_KG + fuel, "thrust_n": MAIN_N, "exhaust_m_s": EXHAUST_M_S,
+    return {"dv_m_s": dv, "mass_kg": EMPTY_KG + fuel, "dry_kg": EMPTY_KG, "thrust_n": MAIN_N, "exhaust_m_s": EXHAUST_M_S,
             "direction": "against_target" if direction == "against_moon" else direction, "nose_out_rad": NOSE_OUT}
 
 
