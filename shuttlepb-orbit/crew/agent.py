@@ -57,7 +57,10 @@ class System1:
         self.new += 1
 
     def save(self):
-        self.stored.write_text("".join(json.dumps(r) + "\n" for r in list(self.rows.values())[-400:]))
+        rows = list(self.rows.values())
+        kept = [r for r in rows if r["state"].endswith("What now?")][-200:]
+        kept += [r for r in rows if not r["state"].endswith("What now?")][-200:]
+        self.stored.write_text("".join(json.dumps(r) + "\n" for r in kept))
 
     def train(self, wait=False):
         """Train beside the flying; take the new layers over when ready."""
@@ -81,7 +84,10 @@ class System1:
         self.new = 0
         self.save()
         batch = self.out / "train.jsonl"
-        batch.write_text("".join(json.dumps(r) + "\n" for r in list(self.rows.values())[-120:]))
+        rows = list(self.rows.values())                  # choices in flight are few: never crowd them out
+        choices = [r for r in rows if r["state"].endswith("What now?")][-60:]
+        others = [r for r in rows if not r["state"].endswith("What now?")][-(120 - len(choices)):]
+        batch.write_text("".join(json.dumps(r) + "\n" for r in choices + others))
         out = self.out / f"laya{self.trainings + 1}"
         log = open(self.out / "training.log", "a")
         process = subprocess.Popen([sys.executable, str(Path(__file__).parent / "learn_laya.py"), str(batch),

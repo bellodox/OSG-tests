@@ -198,6 +198,7 @@ def main():
         memory.note("laya", "cases", json.dumps({"burn": "choice", "sit": d["sit"], "run": a.run,
                     "cases": [{"choice": d["choice"], "gain": gain}]}, separators=(",", ":")))
         if d["q"]:
+            flight["chosen"].append((d["q"], d["choice"]))
             mind.learned(d["q"], {d["choice"]: gain > 0})
             mind.train()
 
@@ -382,7 +383,7 @@ def main():
 
     # ---- flying: one simulator, one flight after another ----
     flight = {"attempt": None, "phase": "start", "burns": [], "man": None, "checked": 0.0, "until": 0.0,
-              "fixes": 0, "left_at": 0.0, "decision": None}
+              "fixes": 0, "left_at": 0.0, "decision": None, "chosen": []}
 
     def learn(ok, result, more):
         man = flight["man"]
@@ -397,6 +398,9 @@ def main():
         obs = sim.obs
         judge({**facts_of(obs), **({} if ok else {"moon_orbit": 0, "pass_km": 1e6})})
         sim.store_path(memory)
+        for q, choice in flight["chosen"] if ok else []:    # the flight reached the goal: all its choices were good
+            mind.learned(q, {choice: True})
+        mind.save()
         stats["flights"] += 1
         stats["orbits"] += int(ok)
         stats["in_a_row"] = stats["in_a_row"] + 1 if ok else 0
@@ -467,7 +471,7 @@ def main():
             evaluate()
         obs = sim.obs
         if flight["phase"] == "start":
-            flight.update(burns=[], man=None, left_at=0.0, decision=None)
+            flight.update(burns=[], man=None, left_at=0.0, decision=None, chosen=[])
             sim.send(restore_line(obs, R["start"]["moon_ahead_deg"], R["start"]), "restore.txt")
             flight["phase"], flight["attempt"] = "restoring", obs["attempt"]
             return command(sim.seq, 0.2)
