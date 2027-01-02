@@ -4,17 +4,16 @@ Sources: SpaceXpanse Metaverse Simulator user manual (`Doc/SpaceXpanse.txt`) and
 `Src/Vessel/ShuttlePB/ShuttlePB.cpp`, commit 3264a944, MIT license (notice at the end).
 
 ## Cockpit controls and instruments
-- Throttle keys = main and hover. Stick (RCS and, in air, elevator and ailerons) = your pitch,
-  heading and bank, flown for you. Translation keys = rcs_forward, rcs_up, rcs_right.
-- Autopilot buttons = mode: killrot stops rotation, level holds the horizon, prograde/retrograde
-  point along/against the orbital velocity, normal/antinormal across the orbit plane, hold_altitude
-  holds altitude with the hover engine. Prograde is the usual attitude for a burn at apoapsis.
-- "Turn east" is heading 90. "Pitch up/down to N degrees" is pitch0/pitch1.
-- "Apoapsis altitude" (ApA) is ap_km, "periapsis altitude" (PeA) is pe_km, ApT is apt_s. "Cut engines
-  at target apoapsis" is until apoapsis_km. "Burn at apoapsis" is until time_to_apoapsis_s, then burn.
-- veast, vnorth: ground speed with direction, m/s. Negative veast means moving west. hspeed is size only.
-- Main engine pushes along the nose. Hover engine pushes along ship up, so nose-up pitch tilts it
-  backward and nose-down pitch tilts it forward.
+- `main`, `hover` = engine throttles 0..1. `pitch`, `yaw`, `roll` = stick -1..1 (RCS and, in air, elevator and
+  ailerons). `rcs_forward`, `rcs_up`, `rcs_right` = small thrusters. `surf` = control surfaces follow the stick.
+- Autopilot buttons: `killrot` stops rotation, `level` holds the horizon, `prograde`/`retrograde` point along/against
+  the orbital velocity, `normal`/`antinormal` across the orbit plane, `holdalt` holds height with the hover engine.
+- Heading 90 is east. Pitch is the nose above the horizon.
+- `ap_km` is apoapsis altitude (ApA), `pe_km` periapsis altitude (PeA), `apt_s` seconds to apoapsis (ApT).
+- `warp` = time acceleration: refused with an engine or the stick on, and in the air; at most 10 while rotating.
+- `veast`, `vnorth`: ground speed with direction, m/s. Negative `veast` is westward. `hspeed` is size only.
+- Main engine pushes along the nose. Hover engine pushes along ship up, so nose-up pitch tilts it backward and
+  nose-down pitch tilts it forward.
 
 ## ShuttlePB (from its source)
 - Empty 500 kg, fuel 750 kg, main engine 30000 N along the nose, hover engine 15000 N along ship

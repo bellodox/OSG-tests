@@ -40,16 +40,15 @@ if (-not $ready) { throw "llama-server did not start" }
 $simulator = Start-Process "$Sim/Modules/Server/SpaceXpanse.exe" -WorkingDirectory $Sim -PassThru `
   -ArgumentList "-s orbit -f 0.01 -p OrbitCrew"
 try {
-  $program = if ($Goal -eq "moon-orbit") { "depart.py" } else { "pilot.py" }
   $left = { [math]::Max(0, $Minutes - ((Get-Date) - $began).TotalMinutes) }   # both parts share the time
-  python "$PSScriptRoot/crew/$program" --io "$Out/io" --out $Out --data $Data --multi $Multi --compute $Compute `
+  python "$PSScriptRoot/crew/pilot.py" --io "$Out/io" --out $Out --data $Data --multi $Multi --compute $Compute `
     --run $Run --minutes (& $left)
   $code = $LASTEXITCODE
   if ($both -and $code -eq 0 -and (Test-Path "$Out/reached.json")) {
     Copy-Item "$Out/summary.json" "$Out/summary-orbit.json"
     $env:ORBIT_GOAL = "moon-orbit"; $env:ORBIT_REACHED = "$Out/reached.json"
     "Orbit reached. Part 2, to the Moon, with $([math]::Round((& $left))) minutes left."
-    python "$PSScriptRoot/crew/depart.py" --io "$Out/io" --out $Out --data $Data --multi $Multi --compute $Compute `
+    python "$PSScriptRoot/crew/pilot.py" --io "$Out/io" --out $Out --data $Data --multi $Multi --compute $Compute `
       --run $Run --minutes (& $left)
     $code = $LASTEXITCODE
   }

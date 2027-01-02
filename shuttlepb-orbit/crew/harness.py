@@ -167,29 +167,28 @@ class Memory:
             self.graph(new)
         return {k: r["value"] for k, r in self.ask({"op": "rules"})["rules"].items()}
 
-    def seed(self, R, goal=None):
-        """Instructions, actions, vehicle facts and every document, as linked records of the graph."""
-        actions = {"coast": {"means": "keep flying without engine"}, **R["kinds"]}
-        nodes = [{"id": f"agent:action:{k}", "task": f"action {k}", "decision": json.dumps(x)[:900], "outcome": "",
-                  "tags": [k, "action"]} for k, x in actions.items()]
+    def seed(self, R, controls, goal=None):
+        """Instructions, controls, vehicle facts and every document, as linked records of the graph."""
+        nodes = [{"id": f"agent:control:{k}", "task": f"control {k}", "decision": x, "outcome": "",
+                  "tags": [k, "control"]} for k, x in controls.items()]
         goals = json.loads((HERE / "goals.json").read_text(encoding="utf-8"))
         goal = goal or os.environ.get("ORBIT_GOAL") or "moon-orbit"
         others = {mark: name for name, g in goals.items() if name != goal for mark in g.get("stated_in", [])}
-        words = {k: k for k in actions} | {"capture": "braking", "insertion": "braking", "translunar": "departure"}
+        words = {k: k for k in ("prograde", "retrograde", "antinormal", "killrot", "hover", "holdalt") if k in controls}
+        words |= {"main engine": "main", "time acceleration": "warp"}
 
         def add(ident, title, text, tag):
             for mark, name in others.items():       # another goal's statement: the record says whose it is instead
                 if mark in title or mark in text:
                     title = title.replace(mark, f"the {name} test")
                     text = f"Belongs to the {name} test, which has a different goal from this flight."
-            about = {f"agent:action:{a}" for w, a in words.items() if w in (title + " " + text).lower()}
+            about = {f"agent:control:{c}" for w, c in words.items() if w in (title + " " + text).lower()}
             nodes.append({"id": f"agent:doc:{ident}", "task": title, "decision": text, "outcome": "", "tags": [tag],
                           "about": sorted(about)})
         add("goal", "goal of this flight", f"The goal of this flight: {goals[goal]['text']}.", "goal")
-        for name in ("guide", "commander"):
-            add(name, f"instructions: {name}", R[name], "instructions")
+        add("guide", "instructions: guide", R["guide"], "instructions")
         for name, value in R.items():
-            if name not in ("guide", "commander", "kinds"):
+            if name != "guide":
                 add(f"rule-{name}", f"rule: {name}", json.dumps(value)[:900], "rules")
         for n, fact in enumerate(json.loads((HERE.parent / "knowledge.json").read_text(encoding="utf-8"))):
             add(f"knowledge-{n}", "vehicle knowledge", fact, "knowledge")
@@ -214,9 +213,11 @@ class Memory:
 
 class Computers:
     """Several OSG Compute servers on one store, so that burns are rehearsed at once and share what they know."""
-    def __init__(self, runtime, store, n, record):
+    def __init__(self, runtime, store, n, record, first=None):
+        """first: a server already running, used as one of the n."""
         self.record, self.free = record, queue.Queue()
-        self.all = [Compute(runtime, store) for _ in range(n)]
+        self.all = [first] if first else []
+        self.all += [Compute(runtime, store) for _ in range(n - len(self.all))]
         for c in self.all:
             self.free.put(c)
         self.tools = self.all[0].tools
@@ -234,6 +235,14 @@ class Computers:
                     self.free.put(c)
         self.record("compute", name, "pilot alone", args, out, round(time.time() - began, 3))
         return out
+
+    def call(self, name, args):
+        """One call on a free server; the caller records it."""
+        c = self.free.get()
+        try:
+            return c.call(name, args)
+        finally:
+            self.free.put(c)
 
     def __call__(self, name, args):
         c = self.free.get()

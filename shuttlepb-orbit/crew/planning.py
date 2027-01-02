@@ -2,16 +2,16 @@
 # SPDX-License-Identifier: Apache-2.0
 """The flight plan, for any goal. System 2 (Granite) reads what OSG Multi holds and writes the steps; OSG Compute
 rehearses them; the plan is kept in OSG Multi; System 1 reads the current step with every decision; after a failed
-flight System 2 revises it. Nothing about a body, craft or manoeuvre is written here: the goal, the actions, the
-instruments and the way to rehearse are handed in."""
+flight System 2 revises it. The plan is advice: it moves no control. Nothing about a body or manoeuvre is written here:
+the goal, the autopilot buttons, the instruments and the way to rehearse are handed in."""
 import json, re, time
 
 from harness import http_json
 
 COMMANDER = ("You are the commander of this spacecraft. You plan the flight from its manual, from what earlier flights "
-             "left in the crew's memory, and from rehearsals of your own plan. Each step of a plan names one action, "
-             "and the instrument reading at which it is over. 'until' ENDS the step: the next step begins as soon as it "
-             "is true, so it must still be false when its step begins, and become true by doing the step's action. "
+             "left in the crew's memory, and from rehearsals of your own plan. Each step of a plan says what the engines, "
+             "nose, heading and autopilot are to be, and the instrument reading at which it is over. 'until' ENDS the step: the next step begins as soon as it "
+             "is true, so it must still be false when its step begins, and become true by flying the step. "
              "It is not a limit to stay within. Reply with JSON only.")
 
 
@@ -23,8 +23,16 @@ def met(step, readings, seconds):
     return value > step["value"] if step["is"] == "above" else value < step["value"]
 
 
+LIMITS = {"main": (0, 1), "hover": (0, 1), "nose": (-30, 90), "heading": (0, 360)}
+
+
+def settings(step):
+    return (f"main {step['main']:g}, hover {step['hover']:g}, nose {step['nose']:g}, heading {step['heading']:g}, "
+            f"{step['mode']}")
+
+
 def short(step):
-    return f"{step['action']} until {step['until']} {step['is']} {step['value']:g}"
+    return f"{settings(step)} until {step['until']} {step['is']} {step['value']:g}"
 
 
 def changed(steps, edit):
@@ -42,16 +50,15 @@ def changed(steps, edit):
 
 
 def said(step, number, of):
-    return (f"Plan step {number}/{of}: {step['do']}: {step['action']} until {step['until']} {step['is']} "
-            f"{step['value']:g}.")
+    return f"Plan step {number}/{of}: {step['do']}: {short(step)}."
 
 
 class Planner:
-    def __init__(self, llm, memory, record, log, name, goal, actions, instruments, rehearse):
-        """actions: name -> what it does. instruments: names a step's end may be read from.
+    def __init__(self, llm, memory, record, log, name, goal, modes, instruments, rehearse):
+        """modes: the autopilot buttons a step may ask for. instruments: names a step's end may be read from.
         rehearse: steps -> {"score": 0..1, "text": what OSG Compute says comes of them}."""
         self.llm, self.memory, self.record, self.log = llm, memory, record, log
-        self.name, self.goal, self.actions, self.rehearse = name, goal, actions, rehearse
+        self.name, self.goal, self.modes, self.rehearse = name, goal, list(modes), rehearse
         self.instruments = [*instruments, "seconds_in_step"]
         self.steps, self.score, self.text, self.failed, self.version = [], 0.0, "", 0, 0
         self.tried, self.reading, self.top = False, "", 0.0
@@ -96,16 +103,18 @@ class Planner:
     def clean(self, steps):
         out = []
         for s in steps[:8]:
-            if s.get("action") in self.actions and s.get("until") in self.instruments and s.get("is") in ("above", "below"):
-                out.append({"do": re.sub(r"\s+", " ", str(s.get("do", "")))[:80], "action": s["action"],
-                            "until": s["until"], "is": s["is"], "value": float(s["value"])})
+            if s.get("mode") in self.modes and s.get("until") in self.instruments and s.get("is") in ("above", "below"):
+                out.append({"do": re.sub(r"\s+", " ", str(s.get("do", "")))[:80],
+                            **{k: round(max(lo, min(hi, float(s.get(k, 0)))), 2) for k, (lo, hi) in LIMITS.items()},
+                            "mode": s["mode"], "until": s["until"], "is": s["is"], "value": float(s["value"])})
         return out
 
     def draft(self, why, tries, budget_s, base=None):
         """A whole plan if there is none to start from; then one step of the best one changed at a time, every
         change rehearsed. Returns the best plan written here."""
-        step = {"type": "object", "required": ["do", "action", "until", "is", "value"], "properties": {
-            "do": {"type": "string", "maxLength": 80}, "action": {"type": "string", "enum": list(self.actions)},
+        step = {"type": "object", "required": ["do", *LIMITS, "mode", "until", "is", "value"], "properties": {
+            "do": {"type": "string", "maxLength": 80}, **{k: {"type": "number"} for k in LIMITS},
+            "mode": {"type": "string", "enum": self.modes},
             "until": {"type": "string", "enum": self.instruments},
             "is": {"type": "string", "enum": ["above", "below"]}, "value": {"type": "number"}}}
         whole = {"type": "object", "required": ["steps"], "properties": {"steps": {
@@ -113,8 +122,9 @@ class Planner:
         one = {"type": "object", "required": ["number", "change", "step"], "properties": {
             "number": {"type": "integer", "minimum": 1, "maximum": 9},
             "change": {"type": "string", "enum": ["replace", "insert_before", "remove"]}, "step": step}}
-        actions = "\n".join(f"{n}: {d}" for n, d in self.actions.items())
-        task = (f"{self.reading}\nGOAL: {self.goal}\nACTIONS:\n{actions}\nINSTRUMENTS: {', '.join(self.instruments)}\n"
+        controls = ("main and hover are throttles 0..1; nose is degrees above the horizon, which the pilot holds with "
+                    f"the stick; heading 90 is east; mode is one of {', '.join(self.modes)} (hold: no autopilot button)")
+        task = (f"{self.reading}\nGOAL: {self.goal}\nA STEP: {controls}.\nINSTRUMENTS: {', '.join(self.instruments)}\n"
                 f"{why}")
         best, tried, began = None, [], time.time()
         for n in range(tries):
@@ -123,14 +133,14 @@ class Planner:
             edit = None
             try:
                 if base is None:
-                    steps = self.clean(self.ask(task + "\nWrite the plan.", whole, 600)["steps"])
+                    steps = self.clean(self.ask(task + "\nWrite the plan.", whole, 900)["steps"])
                 else:
                     numbered = "\n".join(f"{i + 1}. {short(s)}" for i, s in enumerate(base[0]))
                     edit = self.ask(f"{task}\nYOUR BEST PLAN SO FAR:\n{numbered}\nREHEARSED WITH OSG COMPUTE: {base[1]['text']}\n"
                                     + (f"Changes already tried that did not help: {'; '.join(tried[-8:])}\n" if tried else "")
                                     + "Change ONE step, where the rehearsal shows it goes wrong: its number; replace it, "
                                     "put a step in before it (one past the last adds at the end), or remove it; and the step.",
-                                    one, 200)
+                                    one, 260)
                     steps = self.clean(changed(base[0], edit))
                 if not steps or (base and steps == base[0]):
                     continue

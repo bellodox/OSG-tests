@@ -81,7 +81,7 @@ function vectorOf([h, v, w, ap, pe, apt]) {
   return Float32Array.from(u.flatMap((x) => [Math.cos(x) * k, Math.sin(x) * k]));
 }
 function remembered(note) {
-  if (note.kind !== 'flight4') return;
+  if (note.kind !== 'flight5') return;
   const r = JSON.parse(note.text);
   r.steps.forEach(([cell, action, value, state], i) => {
     if (!state) return;

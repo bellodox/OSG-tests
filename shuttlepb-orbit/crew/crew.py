@@ -274,26 +274,7 @@ def brief(o):
                                   "dynp_pa", "landed", "event", "restart")}
 
 
-GUIDE = """OSG MEMORY (OSG Multi, context shuttlepb/knowledge): what every run and setup learned. Why use it: every
-flight costs real time and the simulator is slow, so do not rediscover what is already stored.
-Ask with {"op":"notes","kind":KIND,"limit":N} (newest last).
-kind | answers | use it
-guide | this text | first
-debrief | how a run ended, its best plan, how flights ended, speed | before planning from the pad
-evidence | from a state, what was commanded and what it gained | in a similar situation: repeat gains, avoid failures
-lesson | why flights failed or succeeded | when a problem repeats
-skill | stages that worked in the simulator (tested blocks), their start state, gain, failures | fly them again with {"use":id}
-revision | why a plan was revised: what failed, why, what was changed | do not repeat a change that did not help
-plan, flight | plans and what each reached | to fly or improve the best one
-rejected | plans whose forecast missed orbit | do not propose them again
-review | the commander's advice on a calculated climb while it flew | before replanning
-reasoning, note | the commander's reasoning; specialists' objections | to see why a plan was chosen or doubted
-air_steady | drag and lift the simulator reported in steady flight vs the forecast model, per 5 km band | to forecast
-candidates | climbs calculated to reach orbit from a state | to choose from instead of calculating
-calculation | exact finishing burn from a state [altitude m, climb m/s, east inertial m/s, mass kg, fuel kg] | instead of calculating it
-knowledge, manual, handbook | vehicle facts and how to fly | for how the simulator behaves
-physics, prediction, policy, finding | air force seen, forecasts, commands, specialists' lookups | for detail
-Also: compute receipts in compute runs orbit-*; full trajectories in the telemetry streams."""
+GUIDE = json.loads((Path(__file__).parent / "rules.json").read_text(encoding="utf-8"))["guide"]
 
 USE_MEMORY = """OSG MEMORY is what earlier flights learned; flights are slow, so use it before guessing. In your input:
 `blocks` (stages that worked: reuse them), `revisions` (changes already tried and their result),

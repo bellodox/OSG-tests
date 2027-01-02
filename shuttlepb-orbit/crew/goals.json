@@ -2,12 +2,12 @@
   "earth-orbit": {
     "text": "orbit: low side over 200 km, peak under 990 km, engines off",
     "target": "Earth", "radius_m": 6371010, "gm": 398600441800000,
-    "low_side_km": 200, "peak_km": 990, "reset_above_km": 1000, "time_acceleration": 1, "live_successes": 5,
-    "stated_in": ["Success is periapsis", "ShuttlePB: pad to 200 km orbit"]
+    "low_side_km": 200, "peak_km": 990, "reset_above_km": 1000,
+    "stated_in": ["Success is periapsis"]
   },
   "moon-orbit": {
     "text": "orbit of the Moon: low side over 50 km, peak under 1000 km, engines off",
     "target": "Moon", "radius_m": 1738000, "gm": 4904000000000,
-    "low_side_km": 50, "peak_km": 1000, "reset_above_km": 600000, "time_acceleration": 100, "live_successes": 5
+    "low_side_km": 50, "peak_km": 1000, "reset_above_km": 600000
   }
 }
