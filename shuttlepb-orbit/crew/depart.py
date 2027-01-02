@@ -107,8 +107,11 @@ def main():
                                 "case_records": len(memory.recall("cases", 10 ** 6))}
     deadline = time.time() + a.minutes * 60
 
+    moved = [False]                                     # System 2 has used the controls since the last look
+
     def fly_by_hand(c):
         """The commander's own hands on the controls."""
+        moved[0] = True
         sim.send(command(sim.seq, min(600.0, max(0.1, float(c.get("seconds", 1)))), main=float(c.get("main", 0)),
                          mode=int(c.get("mode", 0)), hover=float(c.get("hover", 0)),
                          rcs=tuple(float(c.get(k, 0)) for k in ("rcs_forward", "rcs_up", "rcs_right")), live=0))
@@ -175,7 +178,8 @@ def main():
                 "tgt_dist_km": obs["tgt_dist_km"], "tgt_speed": obs["tgt_speed"], "moon_orbit": int(bound),
                 "pe_km": obs["tgt_pe_km"], "ap_km": obs["tgt_ap_km"], "tgt_ecc": obs["tgt_ecc"],
                 "pass_km": best["height_m"] / 1000, "pass_in_s": best["in_s"],
-                "capture_m_s": best.get("capture_dv_m_s", 0.0)}
+                "capture_m_s": best.get("capture_dv_m_s", 0.0),
+                "earth_pe_km": obs["pe_km"], "earth_ap_km": obs["ap_km"]}
 
     def score(f):
         """How far from the goal, in powers of ten: in orbit round the Moon is always nearer than on the way."""
@@ -185,9 +189,10 @@ def main():
 
     def state_text(f):
         orbiting = f" In orbit round the Moon {f['pe_km']:.0f} by {f['ap_km']:.0f} km." if f["moon_orbit"] else ""
-        return (f"Moon {f['tgt_dist_km']:.0f} km away; coasting passes {f['pass_km']:.0f} km from it in "
-                f"{f['pass_in_s'] / 3600:.1f} h. Altitude {f['alt_km']:.0f} km, orbit ecc {f['ecc']:.2f}, "
-                f"fuel {f['fuel_kg']:.0f} kg.{orbiting}")
+        return (f"Moon {f['tgt_dist_km']:.0f} km away, ship at {f['tgt_speed']:.0f} m/s relative to it; coasting passes "
+                f"{f['pass_km']:.0f} km from it in {f['pass_in_s'] / 3600:.1f} h, braking there needs "
+                f"{f['capture_m_s']:.0f} m/s. Altitude {f['alt_km']:.0f} km, Earth orbit {f['earth_pe_km']:.0f} by "
+                f"{f['earth_ap_km']:.0f} km, ecc {f['ecc']:.2f}, fuel {f['fuel_kg']:.0f} kg.{orbiting}")
 
     def sit_of(f):
         return [round(min(1.0, max(0.0, x)), 4) for x in (f["tgt_dist_km"] * 1000 / S["distance_m"],
@@ -324,7 +329,7 @@ def main():
             lead = min(lead, 0.5 * max(0.0, facts["pass_in_s"]))
         stop = stop or min(deadline, began + max(30.0, lead - 30))
         seen = state_text(facts) + " " if facts else ""
-        run, sit = rehearsal(kind, state, t, fuel, lead), situation(kind, state, fuel)
+        sit = situation(kind, state, fuel)
         tried, best, repeat, scale, dry, counts, cases = set(), None, None, 1.0, 0, {}, []
         last, count, asked, done = "", 0, False, False
         # System 1 recalls: burns that reached the goal in the most similar situations, and what else to read.
@@ -336,15 +341,26 @@ def main():
         known += [(c["direction"], c["x"], c["dv"]) for c in near if c["score"] < 1e6]
         known = list({spot(v): limited(kind, v) for v in known if spot(v) not in failed}.values())[:3 * together]
         read = memory.graphrag(f"{kind} burn. {seen}", 700)
+        # System 1's reflex: a remembered burn needs only the time to turn the ship; a search needs thinking time
+        quick = bool(known) and not ahead
+        run = rehearsal(kind, state, t, fuel, T["ready_s"] if quick else lead)
         pending = None                  # (System 2's thought, then the slot its answer fills)
         while not done and (pending or time.time() < stop):
             if count >= LIMIT[kind]:
                 break
+            if quick and not known:         # memory has none that reaches in time: search, with time to think
+                quick, run = False, rehearsal(kind, state, t, fuel, lead)
+                known, best, tried = [best[1]] if best else [], None, set()
             batch, known = [(v, "memory", "", "", None) for v in known[:together]], known[together:]
             if pending and pending[0].done():
                 thought, *slot = pending
                 (v, took), pending = thought.result(), None
                 stop += took                                # no simulator time passed
+                if moved[0]:                                # it flew: search again from where the ship is now
+                    moved[0], obs = False, sim.obs
+                    state, t, fuel = moon.state_of(obs), obs["t"], obs["fuel_kg"]
+                    run, sit = rehearsal(kind, state, t, fuel, lead), situation(kind, state, fuel)
+                    known, best, tried, quick = [], None, set(), False
                 if v:
                     batch.insert(0, (v, *slot))
             if not batch and not learned and not pending and not ahead and (best is None or dry >= LIMIT["stuck"]):
@@ -402,9 +418,13 @@ def main():
             for question, picks in good.values():
                 mind.learned(question, picks)
             mind.train()                                    # System 1 learns while the crew goes on
+            if done and quick and best[2] - t - (time.time() - began) < T["min_wait_s"]:
+                done, known = False, []                     # found too late to turn the ship: search instead
         if pending:                     # the search is over: System 2 stops at its next step, then the ship is ours
             commander.quit.set()
             pending[0].result()
+            if moved[0]:                # it flew after the last rehearsal: what was found no longer fits
+                best, done = None, False
         memory.note("pilot", "rehearsals", json.dumps({"burn": kind, "reached": done, "ahead": ahead, "count": count,
                     **({"direction": best[1][0], "x": best[1][1], "dv": best[1][2], "rehearsed": best[3]} if best else {}),
                     "helped": counts, "run": a.run, "seconds": round(time.time() - began, 1)}),
@@ -505,6 +525,9 @@ def main():
             obs = sim.obs                                    # the search starts from where the ship is now
             man = plan(kind, moon.state_of(obs), obs["t"], obs["fuel_kg"], facts=facts)
             clock(True)                                      # time ran during the search: waits count from now
+            if moved[0]:                                     # choose again from where System 2 left the ship
+                moved[0], flight["decision"] = False, None       # the choice was not carried out: not judged
+                return None
             if man:
                 return take(man)
             say({"no_burn_found": kind})
