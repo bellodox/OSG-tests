@@ -101,9 +101,9 @@ class Memory:
     def ask(self, obj):
         return self.store.ask(obj)
 
-    def note(self, actor, kind, text, outcome=None, task=None):
+    def note(self, actor, kind, text, outcome=None, task=None, about=None):
         r = self.ask({"op": "note", "run": self.run, "actor": actor, "kind": kind, "text": text,
-                      "outcome": outcome, "task": task})
+                      "outcome": outcome, "task": task, "about": about})
         if not r["ok"]:
             print(json.dumps({"osg_error": r["error"]}), flush=True)
         return r
@@ -120,36 +120,61 @@ class Memory:
                 out.append(note["text"])
         return out
 
-    def rules(self):
-        """The rules as OSG holds them. One record per rule, so that one can be replaced on its own."""
-        held = {r["key"]: r for r in self.recall("rules", 10 ** 6)}
-        seed = json.loads((HERE / "rules.json").read_text(encoding="utf-8"))
-        for key, value in seed.items():
-            if key != "version" and (key not in held or held[key]["v"] < seed["version"]):
-                held[key] = {"key": key, "v": seed["version"], "value": value}
-                self.note("harness", "rules", json.dumps(held[key], separators=(",", ":")))
-        return {k: r["value"] for k, r in held.items()}
+    def graph(self, nodes):
+        r = self.ask({"op": "graph", "nodes": nodes})
+        if not r["ok"]:
+            raise RuntimeError(f"OSG graph: {r['error']}")
+        return r
 
-    def seed(self, guide):
-        """What a crew needs to know and does not find here yet: the guide, vehicle facts and both manuals."""
-        if [n["text"] for n in self.notes("guide", 1)] != [guide]:
-            self.note("harness", "guide", guide)
-        known = {n["text"] for n in self.notes("knowledge", 100)}
-        for fact in json.loads((HERE.parent / "knowledge.json").read_text(encoding="utf-8")):
-            if fact not in known:
-                self.note("harness", "knowledge", fact)
-        for kind, name in (("manual", "flight-manual.md"), ("handbook", "simulator-manual.md")):
-            if self.notes(kind, 1):
+    def graphrag(self, question, tokens=900):
+        """Multi's GraphRAG over instructions, documents and lessons: by words, by meaning and along the links."""
+        return self.ask({"op": "graphrag", "query": question, "tokens": tokens}).get("items", [])
+
+    def rules(self):
+        """The rules as OSG's graph holds them: one record per rule; a newer version in rules.json replaces it."""
+        held = self.ask({"op": "rules"})["rules"]
+        seed = json.loads((HERE / "rules.json").read_text(encoding="utf-8"))
+        v = seed.pop("version")
+        new = [{"id": f"agent:rule:{k}", "key": k, "v": v, "value": json.dumps(x)} for k, x in seed.items() if k not in held or held[k]["v"] < v]
+        if new:
+            self.graph(new)
+        return {k: r["value"] for k, r in self.ask({"op": "rules"})["rules"].items()}
+
+    def seed(self, R):
+        """Instructions, actions, vehicle facts and every document, as linked records of the graph."""
+        actions = {"coast": {"means": "keep flying without engine"}, **R["kinds"]}
+        nodes = [{"id": f"agent:action:{k}", "task": f"action {k}", "decision": json.dumps(x)[:900], "outcome": "",
+                  "tags": [k, "action"]} for k, x in actions.items()]
+        words = {k: k for k in actions} | {"capture": "braking", "insertion": "braking", "translunar": "departure"}
+
+        def add(ident, title, text, tag):
+            about = {f"agent:action:{a}" for w, a in words.items() if w in (title + " " + text).lower()}
+            nodes.append({"id": f"agent:doc:{ident}", "task": title, "decision": text, "outcome": "", "tags": [tag],
+                          "about": sorted(about)})
+        for name in ("guide", "commander"):
+            add(name, f"instructions: {name}", R[name], "instructions")
+        for name, value in R.items():
+            if name not in ("guide", "commander", "kinds"):
+                add(f"rule-{name}", f"rule: {name}", json.dumps(value)[:900], "rules")
+        for n, fact in enumerate(json.loads((HERE.parent / "knowledge.json").read_text(encoding="utf-8"))):
+            add(f"knowledge-{n}", "vehicle knowledge", fact, "knowledge")
+        for path in sorted(HERE.parent.rglob("*.md")):
+            rel = path.relative_to(HERE.parent).as_posix()
+            if rel.startswith("results/") or "node_modules" in rel or "licenses" in rel:
                 continue
-            text = (HERE.parent / name).read_text(encoding="utf-8").split("\n## License")[0]
-            for part in text.split("\n## ")[1:]:
-                title, chunk = part.split("\n", 1)[0], ""
-                for line in part.split("\n")[1:]:           # one record holds a few thousand characters
-                    if len(chunk) + len(line) > 2600:
-                        self.note("harness", kind, f"## {title}\n{chunk}")
-                        chunk = ""
-                    chunk += line + "\n"
-                self.note("harness", kind, f"## {title}\n{chunk}".strip())
+            n, title, chunk = 0, rel, ""
+            for line in path.read_text(encoding="utf-8").split("\n## License")[0].split("\n"):
+                heading = line.startswith("#")
+                for piece in [line[i:i + 900] for i in range(0, len(line), 900)] or [""]:
+                    if chunk.strip() and (heading or len(chunk) + len(piece) > 900):   # what the embedder reads in full
+                        add(f"{rel}-{n}", title, chunk.strip(), rel)
+                        n, chunk = n + 1, ""
+                    if heading:
+                        title = f"{rel}: {line.lstrip('# ')}"
+                    chunk += piece + "\n"
+            if chunk.strip():
+                add(f"{rel}-{n}", title, chunk.strip(), rel)
+        print("OSG graph:", self.graph(nodes), flush=True)
 
 
 class Computers:

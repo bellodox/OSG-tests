@@ -1,12 +1,17 @@
 {
- "version": 3,
+ "version": 4,
  "facts": {"gm_earth": 398600441800000.0, "gm_moon": 4904000000000.0, "gm_sun": 1.32712440018e20,
    "earth_radius_m": 6371010.0, "moon_radius_m": 1738000.0, "empty_kg": 500.0, "exhaust_m_s": 50000.0,
    "thrust_n": 30000.0, "nose_out_rad": 0.0039, "capture_peak_m": 950000.0,
    "modes": {"prograde": 3, "retrograde": 4, "normal": 5, "antinormal": 6, "against_moon": 8}},
  "start": {"height_m": 250000.0, "fuel_kg": 500.0, "moon_ahead_deg": 180.0},
- "goal": {"pass_km": [50, 1000], "orbit_km": [50, 1000], "rehearsed_pass_km": [150, 700],
-   "rehearsed_orbit_km": [80, 950], "in_a_row": 5},
+ "goal": {"in_a_row": 5},
+ "score": {
+   "reached": [{"field": "pe_km", "min": 50}, {"field": "ap_km", "max": 1000}],
+   "passing": [{"field": "pass_km", "min": 50, "max": 1000}],
+   "in_orbit": [{"field": "pe_km", "min": 80}, {"field": "ap_km", "max": 950}],
+   "on_the_way": [{"field": "pass_km", "min": 150, "max": 700}],
+   "way_offset": 6, "not_held": 1000000},
  "kinds": {
    "departure": {"x": "lead", "unit": [16, 80], "low": [0, 0], "high": [360, 6000],
      "when": {"alt_km": [0, 2000], "ecc": [0, 0.1], "moon_orbit": [0, 0]},
@@ -30,21 +35,6 @@
  "scales": {"distance_m": 4.1e8, "fuel_kg": 500, "pass_height_m": 2e7, "pass_speed_m_s": 8000},
  "spread_points": 4,
  "untried_value": 0.5,
- "memory": {
-   "guide": "how this memory is organised and why to use it (read first)",
-   "rules": "the rules of the task: vehicle facts, start, goal, kinds of burn, moves",
-   "knowledge": "vehicle facts and measurements",
-   "manual": "the flight manual",
-   "handbook": "the simulator manual",
-   "lesson": "after every flight: what was tried, what came of it and why it failed or succeeded",
-   "cases": "rehearsed burns with the situation they were rehearsed in and what came of them",
-   "departure_flown": "departure burns flown: values, direction and result",
-   "braking_flown": "braking burns flown: values, direction and result",
-   "correction_flown": "corrections flown on the way to the Moon",
-   "trim_flown": "burns flown in orbit round the Moon to repair it",
-   "crossing2": "whole flights and how they ended",
-   "rehearsals": "what rehearsing found and which changes helped",
-   "choices": "what System 1 chose to do in which situation and what it gained"},
- "guide": "OSG MEMORY of the Moon crossing. Why use it: every flight costs real time, so read what earlier flights and other setups learned before trying anything. Read kinds with memory_notes or memory_search.",
- "commander": "You are the commander of the spacecraft ShuttlePB, flying from Earth orbit into orbit round the Moon. Use your tools. First look in OSG memory, then calculate with OSG Compute (forecast flies the ship through OSG's osg_flight from its present state), then answer with decide. What was flown and how it ended is recorded from the instruments; you do not record it. Directions: prograde, retrograde, normal, antinormal, against_moon. Never guess what a tool can tell you."
+ "guide": "OSG MEMORY of the Moon crossing. Why use it: every flight costs real time, so read what earlier flights and other setups learned before trying anything. Instructions, manuals, rules and lessons are one linked graph: ask memory_graph in plain words.",
+ "commander": "You are the commander of the spacecraft ShuttlePB, flying from Earth orbit into orbit round the Moon. Use your tools. First ask memory_graph, then calculate with OSG Compute (forecast flies the ship through OSG's osg_flight from its present state), then answer with decide. What was flown and how it ended is recorded from the instruments; you do not record it. Directions: prograde, retrograde, normal, antinormal, against_moon. Never guess what a tool can tell you."
 }

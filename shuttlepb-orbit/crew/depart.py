@@ -47,15 +47,10 @@ def command(seq, seconds, main=0, mode=3, warp=1, hover=0, rcs=(0, 0, 0), live=2
             f"{rcs[0]} {rcs[1]} {rcs[2]} 0 {live} {warp}")
 
 
-def outside(value, limits):
-    return max(0.0, limits[0] - value, value - limits[1])
-
-
-def orbit_error(low_km, peak_km, ecc, left_over, limits):
-    """0 for the goal's orbit; otherwise how far off, and far larger while the Moon does not hold the ship."""
-    if ecc >= 1:
-        return 1e6 + left_over
-    return min(9e5, max(0.0, limits[0] - low_km) + max(0.0, peak_km - limits[1]))
+def error(values, terms):
+    """How far outside the bands that OSG's score rules give."""
+    return sum(max(0.0, t.get("min", -math.inf) - values[t["field"]], values[t["field"]] - t.get("max", math.inf))
+               for t in terms)
 
 
 def spot(v):
@@ -89,7 +84,8 @@ def main():
     memory = Memory(a.multi, data, record, a.run)
     R = memory.rules()
     moon.use(R)
-    memory.seed(R["guide"])
+    memory.seed(R)
+    SC = R["score"]
     goal, KINDS, LIMIT, T, S = R["goal"], R["kinds"], R["limits"], R["timing"], R["scales"]
     horizon = T["forecast_days"] * 86400.0
     together = LIMIT["together"]
@@ -167,8 +163,8 @@ def main():
     def score(f):
         """How far from the goal, in powers of ten: in orbit round the Moon is always nearer than on the way."""
         if f["moon_orbit"]:
-            return math.log10(1 + orbit_error(f["pe_km"], f["ap_km"], f["tgt_ecc"], f["tgt_speed"], goal["orbit_km"]))
-        return 6 + math.log10(1 + outside(f["pass_km"], goal["rehearsed_pass_km"]))
+            return math.log10(1 + min(9e5, error(f, SC["reached"])))
+        return SC["way_offset"] + math.log10(1 + error(f, SC["on_the_way"]))
 
     def state_text(f):
         orbiting = f" In orbit round the Moon {f['pe_km']:.0f} by {f['ap_km']:.0f} km." if f["moon_orbit"] else ""
@@ -194,7 +190,9 @@ def main():
         criteria = {o: ("keep flying without engine" if o == "coast" else f"rehearse and fly a {o} burn") +
                     (f"; in similar states gained {value[o]:.1f} over {len(past[o])}" if o in value
                      else "; never tried in a state like this") for o in options}
-        _, q = mind.pick(state_text(f) + " What now?", criteria, len(options))
+        found = memory.graphrag("lesson: Moon crossing. " + state_text(f), 500)
+        note = f" Memory: {found[0]['task']}: {found[0]['decision'][:160]}" if found else ""
+        _, q = mind.pick(state_text(f) + note + " What now?", criteria, len(options))
         choice = max(options, key=lambda o: value.get(o, R["untried_value"]) + mind.last.get(o, 0))
         say({"system1": choice, "state": state_text(f), "values": {o: round(value[o], 2) for o in value}})
         return {"choice": choice, "q": q, "sit": sit_of(f), "score": score(f)}
@@ -236,12 +234,13 @@ def main():
             if kind in ("departure", "correction"):
                 best = moon.coast(compute, after, horizon, stop_past_moon=True)[1]
                 miss = best["height_m"] / 1000
-                return {"score": outside(miss, goal["rehearsed_pass_km"]), "start": t + wait,
+                return {"score": error({"pass_km": miss}, SC["on_the_way"]), "start": t + wait,
                         "text": f"passes {miss:.0f} km from the Moon's surface", "after": after,
                         "after_t": t + wait + burnt["seconds"], "fuel": burnt["fuel_kg"]}
             o = moon.orbit(compute, after)
             peak = (o["peak_m"] or 0) / 1000
-            return {"score": orbit_error(o["low_m"] / 1000, peak, o["ecc"], o["excess_m_s"], goal["rehearsed_orbit_km"]),
+            bands = {"pe_km": o["low_m"] / 1000, "ap_km": peak}
+            return {"score": SC["not_held"] + o["excess_m_s"] if o["ecc"] >= 1 else min(9e5, error(bands, SC["in_orbit"])),
                     "start": t + wait, "text": f"orbit {o['low_m'] / 1000:.0f} by {peak:.0f} km" if o["ecc"] < 1
                     else f"flies past, {o['excess_m_s']:.0f} m/s too fast to stay"}
         return run
@@ -319,8 +318,7 @@ def main():
         known = [burn_of(g, kind) for g in reversed(records) if g["ok"]]
         known += [(c["direction"], c["x"], c["dv"]) for c in near if c["score"] < 1e6]
         known = list({spot(v): limited(kind, v) for v in known if spot(v) not in failed}.values())[:3 * together]
-        (what,), _ = mind.pick(f"{seen}{kind} burn to plan. Which OSG memory helps most?", R["memory"])
-        read = memory.recall(what, 2) + memory.recall("lesson", 2)
+        read = memory.graphrag(f"{kind} burn. {seen}", 700)
         while not done and time.time() < stop:
             if count >= LIMIT[kind]:
                 break
@@ -433,7 +431,8 @@ def main():
         memory.note("pilot", "lesson", f"Moon crossing {'succeeded' if ok else 'FAILED'}: {why}. Moon "
                     f"{obs['tgt_dist_km']:.0f} km from the ship at the end. Burns: {burns or 'none flown'}. It took the crew "
                     f"{took['crew_s']} s and {took['rehearsals']} rehearsals, {took['ship_h']} h of ship time.",
-                    "success" if ok else "failure", "ShuttlePB Earth orbit to Moon orbit")
+                    "success" if ok else "failure", "ShuttlePB Earth orbit to Moon orbit",
+                    [f"agent:action:{k}" for k in sorted({b["kind"] for b in flight["burns"]} | {"coast"})])
         done = {"orbit": ok, "why": why, "took": took, "burns": flight["burns"], "in_a_row": stats["in_a_row"],
                 "pe_km": obs.get("tgt_pe_km"), "ap_km": obs.get("tgt_ap_km"), "run": a.run}
         memory.note("pilot", "crossing2", json.dumps(done), "success" if ok else "failure")
@@ -450,14 +449,14 @@ def main():
                 else f"flew past at {obs['tgt_speed']:.0f} m/s")
 
     def reached(obs):
-        return orbit_error(obs["tgt_pe_km"], obs["tgt_ap_km"], obs["tgt_ecc"], obs["tgt_speed"], goal["orbit_km"]) == 0
+        return obs["tgt_ecc"] < 1 and error({"pe_km": obs["tgt_pe_km"], "ap_km": obs["tgt_ap_km"]}, SC["reached"]) == 0
 
     def evaluate():
         """What the burn just flown really did, by the instruments and a fresh forecast."""
         kind, obs = flight["man"]["kind"], sim.obs
         if kind in ("departure", "correction"):
             best = facts_of(obs)
-            learn(not outside(best["pass_km"], goal["pass_km"]), f"passes {best['pass_km']:.0f} km from the Moon's surface",
+            learn(not error(best, SC["passing"]), f"passes {best['pass_km']:.0f} km from the Moon's surface",
                   {"miss_km": round(best["pass_km"], 1), "pass_in_h": round(best["pass_in_s"] / 3600, 2)})
         else:
             learn(reached(obs), shape(obs), {"pe_km": obs["tgt_pe_km"], "ap_km": obs["tgt_ap_km"], "ecc": obs["tgt_ecc"]})

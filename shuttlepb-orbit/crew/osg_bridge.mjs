@@ -12,7 +12,8 @@ const load = (p) => import(pathToFileURL(join(multi, 'dist', p)).href);
 const { openStore } = await load('storage-lance/src/index.js');
 const { openAssets } = await load('storage-lance/src/assets.js');
 const { WorldGraph } = await load('core/src/world.js');
-const { ParticipationGraph, remember, context, importRun, nearest, textDigest } = await load('core/src/index.js');
+const { ParticipationGraph, remember, context, importRun, nearest, textDigest, commit, headView, buildIndex, encodeIndex, decodeIndex } = await load('core/src/index.js');
+const { loadEmbedder } = await load('cli/src/embedder.js');
 
 await mkdir(join(dir, 'assets'), { recursive: true });
 const assets = {
@@ -24,6 +25,40 @@ const computeAssets = openAssets(dir);   // OSG's own text assets: compute journ
 const world = await WorldGraph.open(store, assets);
 const peers = new ParticipationGraph(store);
 const CONTEXT = 'shuttlepb/knowledge';
+
+// Multi's optional embeddings: GraphRAG then finds by meaning as well as by words. The vectors are kept beside the graph.
+const vectorFiles = [join(dir, 'vectors.json'), join(dir, 'vectors.bin')];
+let embedder = null, index = null;
+try {
+  embedder = await loadEmbedder(process.env.OSG_MODELS || join(multi, 'models'), true);
+  const [header, data] = await Promise.all([readFile(vectorFiles[0], 'utf8'), readFile(vectorFiles[1])]);
+  index = decodeIndex(header, new Uint8Array(data));
+} catch (e) { if (!embedder) console.error(`no embeddings: ${e.message}`); }
+async function reindex() {
+  if (!embedder) return 0;
+  index = (await buildIndex((await headView(store)).state, embedder, index)).index;
+  const out = encodeIndex(index);
+  await writeFile(vectorFiles[0], out.header); await writeFile(vectorFiles[1], out.data);
+  return index.keys.length;
+}
+const stable = (v) => JSON.stringify(v, (_, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort()) : x);
+// Records of the task's own graph: written only when they differ, each linked to what it is about.
+async function upsert(nodes) {
+  const view = await headView(store), now = Date.now() * 1000, out = [];
+  const row = (element_id, kind, extra) => ({ element_id, kind, op: 'assert', status: 'hypothesis', src: null, dst: null,
+    predicate: null, extent: null, props: null, source_hash: null, valid_from: now, valid_to: null, observed_at: now, ...extra });
+  const here = new Set(nodes.map((n) => n.id));
+  for (const { id, about = [], ...props } of nodes) {
+    const old = view.state.get(id);
+    if (!old || stable(JSON.parse(old.props ?? '{}')) !== stable(props)) out.push(row(id, 'episode', { props }));
+    for (const to of about) {
+      const edge = `agent:edge:about|${id}|${to}`;
+      if (to !== id && (view.state.has(to) || here.has(to)) && !view.state.has(edge)) out.push(row(edge, 'about', { src: id, dst: to, predicate: 'about' }));
+    }
+  }
+  if (out.length) await commit(store, out, 'agent:crew', 'main', view.head, view);
+  return out.length;
+}
 
 const notes = [];
 for (let after, head; ;) {
@@ -69,7 +104,10 @@ async function handle(m) {
     const stored = { ...note, elementId: item.elementId, version: item.version };
     notes.push(stored);
     remembered(stored);
-    if (m.kind === 'lesson') await remember(store, m.task || 'ShuttlePB ground to 200 km orbit', note.text, m.outcome || 'open', ['ShuttlePB']);
+    if (m.kind === 'lesson') {
+      await remember(store, m.task || 'ShuttlePB ground to 200 km orbit', note.text, m.outcome || 'open', m.about || ['ShuttlePB']);
+      await reindex();
+    }
     return { elementId: stored.elementId, version: stored.version };
   }
   if (m.op === 'notes') {
@@ -107,6 +145,23 @@ async function handle(m) {
   if (m.op === 'compute') {
     const run = await importRun(store, computeAssets, m.name, m.journal);
     return { run: m.name, format: run?.format };
+  }
+  if (m.op === 'graph') return { written: await upsert(m.nodes), vectors: await reindex() };
+  if (m.op === 'rules') {
+    const rules = {};
+    for (const [id, row] of (await headView(store)).state) {
+      if (!id.startsWith('agent:rule:') || row.src) continue;
+      const p = JSON.parse(row.props);
+      rules[p.key] = { v: p.v, value: JSON.parse(p.value) };
+    }
+    return { rules };
+  }
+  if (m.op === 'graphrag') {           // words and meaning find the first records, then two steps along the links
+    const vectors = embedder && index ? { index, embedQuery: async (t) => (await embedder.embed([t]))[0] } : undefined;
+    const found = await context(store, m.query, m.tokens, async () => false, undefined, { vectors });
+    return { items: found.items.filter((i) => !i.elementId.startsWith('agent:rule:')).map((i) => ({ id: i.elementId,
+      task: i.data.value.task, decision: String(i.data.value.decision || '').slice(0, 600), outcome: i.data.value.outcome,
+      via: i.reason.via, found_by: i.reason.seed })) };
   }
   if (m.op === 'context') {
     const found = await context(store, m.query, m.tokens, async () => false);

@@ -103,11 +103,10 @@ def _tool(name, description, properties, required=()):
 
 
 TEXT, NUMBER = {"type": "string"}, {"type": "number"}
-def tools(memory_kinds):
+def tools():
     return [
-    _tool("memory_notes", "Latest OSG memory records of one kind: " + "; ".join(f"{k} = {v}" for k, v in memory_kinds.items()),
-          {"kind": TEXT, "n": NUMBER}, ("kind",)),
-    _tool("memory_search", "Records of one kind that match words.", {"kind": TEXT, "words": TEXT}, ("kind", "words")),
+    _tool("memory_graph", "Ask OSG Multi's GraphRAG: instructions, flight and simulator manuals, rules and the lessons "
+          "of earlier flights, found by words, meaning and links.", {"question": TEXT}, ("question",)),
     _tool("osg_multi", "Any other OSG Multi operation: context {query, tokens}; recent {run, attempt, n} and range "
           "{run, attempt, from, n} flight samples; events {n}; streams {} lists the stored flights; similar "
           "{state, n, least} past situations.", {"op": TEXT, "args": {"type": "object"}}, ("op",)),
@@ -129,17 +128,14 @@ class System2:
     def __init__(self, llm, memory, compute, record, log, rules, fly, say):
         self.llm, self.memory, self.compute, self.record, self.log = llm, memory, compute, record, log
         self.fly, self.say, self.obs, self.calls = fly, say, None, 0
-        self.tools = tools(rules["memory"])
+        self.tools = tools()
         self.system = rules["commander"] + "\nOSG Compute tools (osg_schema gives a tool's arguments, osg_call runs it):\n" + \
             "\n".join(f"{n}: {t.get('description', '')[:120]}" for n, t in compute.tools.items())
 
     # ---- System 2 ----
     def tool(self, name, args):
-        if name == "memory_notes":
-            return [x["text"][:400] for x in self.memory.notes(args["kind"], int(args.get("n") or 3))]
-        if name == "memory_search":
-            r = self.memory.ask({"op": "search", "kind": args["kind"], "query": args["words"], "n": 3})
-            return [x["text"][:400] for x in r.get("items", [])]
+        if name == "memory_graph":
+            return self.memory.graphrag(args["question"], 700)
         if name == "osg_multi":
             if args["op"] not in ("context", "recent", "range", "events", "streams", "similar"):
                 return {"error": "unknown operation"}
