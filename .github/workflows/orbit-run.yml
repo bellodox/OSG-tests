@@ -60,7 +60,7 @@ jobs:
           # "moon" in the trigger file: the crew works out the departure for the Moon
           $goal = if ((Get-Content shuttlepb-orbit/trigger -Raw) -match '\bmoon\b') { "moon-orbit" } else { "earth-orbit" }
           if ($goal -eq "moon-orbit" -and $data -eq "shuttlepb-orbit/data") { $data = "shuttlepb-orbit/moon-data"; New-Item -ItemType Directory -Force $data | Out-Null; "DATA=$data" >> $env:GITHUB_ENV }
-          # "learned only" in the trigger file (Moon flight): no System 2, no search, only what OSG already holds
+          # "learned only" in the trigger file (Moon flight): no System 2, no blind search: what OSG holds, adapted by System 1
           if ((Get-Content shuttlepb-orbit/trigger -Raw) -match 'learned only') { $env:ORBIT_LEARNED_ONLY = "1" }
           ./shuttlepb-orbit/run.ps1 -Goal $goal -Sim sim -Llama llama -Model "$pwd/granite.gguf" `
             -Multi "$pwd/shuttlepb-orbit/runtime/multi" -Compute "$pwd/shuttlepb-orbit/runtime/compute" `

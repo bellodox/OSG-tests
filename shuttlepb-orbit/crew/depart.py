@@ -79,7 +79,7 @@ def main():
     R = memory.rules()
     moon.use(R)
     memory.seed(R)
-    learned = os.environ.get("ORBIT_LEARNED_ONLY") == "1"   # no System 2, no new burns: what OSG holds, or nothing
+    learned = os.environ.get("ORBIT_LEARNED_ONLY") == "1"   # no System 2, no blind search: what OSG holds, adapted by System 1
     SC = R["score"]
     goal, KINDS, LIMIT, T, S = R["goal"], R["kinds"], R["limits"], R["timing"], R["scales"]
     horizon = T["forecast_days"] * 86400.0
@@ -360,8 +360,8 @@ def main():
                 why_now = why or ("Nothing in memory to start from." if best is None else
                                   f"{LIMIT['stuck']} rehearsals brought no gain. Best: {best[3]} with {best[1]}.")
                 pending, dry = (ask_commander(kind, why_now, read), "granite", "", "", None), 0
-            if not batch and not learned and best is not None:
-                may_ask = dry >= LIMIT["ask_after"] and not asked and not ahead and not pending
+            if not batch and best is not None:                  # System 1 adapts, on learned knowledge alone too
+                may_ask = not learned and dry >= LIMIT["ask_after"] and not asked and not ahead and not pending
                 batch = proposals(kind, best[1], last, tried, repeat, scale, may_ask, best[3], seen)
                 for _, *slot in [b for b in batch if b[0] is None]:      # System 1 escalates
                     asked = True

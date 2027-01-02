@@ -237,9 +237,12 @@ Rules come from `crew/rules.json`; a higher `version` replaces them.
 and path, and the time each flight took go into OSG Multi. Only code writes what happened; Granite cannot.
 
 **Starting it** (words in `shuttlepb-orbit/trigger`): `moon` runs it; `NN minutes` sets the length; `empty records`
-starts with no flight experience; `learned only` turns off Granite and new searches, so only what OSG already holds
-is flown. Records are kept in `shuttlepb-orbit/moon-data`. `summary.json` of each run holds `learned_only`,
-`memory_at_start` and `flight_times`.
+starts with no flight experience; `learned only` turns off Granite and the blind search over untried burns, so System 1
+flies what OSG already holds and adapts it with small changes. Records are kept in `shuttlepb-orbit/moon-data`.
+`summary.json` of each run holds `learned_only`, `memory_at_start` and `flight_times`.
+
+**Proof of learning:** run `moon learned only` and `moon learned only empty records`. The two differ only in memory
+(instructions and manuals are in both). With empty memory there is nothing to adapt, so the ship can only coast.
 
 **Not the crew's choice:** placing the ship at the start, and time acceleration. Rehearsed burns use the main engine
 only. The sign of "normal" in the forecast has not been checked against the simulator yet (`smoke.py` checks it).
