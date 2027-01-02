@@ -226,7 +226,8 @@ in failure. System 1 reads the lessons GraphRAG finds. The harness keeps the sea
 to the ship.
 
 **Time:** the simulator runs on while System 1 thinks (timed command, engines cut at its end) and is held while
-System 2 thinks. Meanwhile System 1 goes on rehearsing on three OSG Compute servers that share one store.
+System 2 thinks. Meanwhile System 1 goes on rehearsing on three OSG Compute servers that share one store. While the ship
+coasts, System 1 rehearses the burns that can be chosen when the coast ends.
 
 **OSG is the memory:** rules, scoring, instructions and every document (this one, the flight manual, the simulator
 manual) are linked records in OSG Multi, read with GraphRAG: by words, by meaning (embeddings) and along the links.

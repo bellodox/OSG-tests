@@ -110,7 +110,7 @@ def forecast(a, b):
     best = _fly(after, a.get('horizon_s', 0.0), b, stop_past=True)[1]['closest']
     return {'pass_km': best['height_m'] / 1000, 'pass_in_s': best['in_s'], 'speed_m_s': best['speed_m_s'],
             'capture_m_s': best.get('capture_dv_m_s', 0.0), 'angle_deg': now['angle_deg'], 'period_s': now['period_s'],
-            'orbit': now['orbit'], **({'burn_s': now['burn_s'], 'mass_kg': now['mass_kg']} if burn else {})}
+            'orbit': now['orbit'], 'after': after, **({'burn_s': now['burn_s'], 'mass_kg': now['mass_kg']} if burn else {})}
 
 
 def _spot(v):

@@ -11,7 +11,7 @@ learns from what they gave. System 2 (Granite) is asked only when there is nothi
 System 1 asks. System 0 (here and in the plugin) waits, turns the ship and burns. Flights are flown one after another;
 each leaves a lesson, its burns and its path in OSG Multi. The rules (goal, vehicle, kinds, moves, limits) are read
 from OSG."""
-import argparse, json, math, os, time
+import argparse, json, math, os, threading, time
 from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 
@@ -87,6 +87,8 @@ def main():
     compute = Computers(Path(a.compute), data / "compute" / "shared.sqlite", together, record)
     pool = ThreadPoolExecutor(together)
     thinker = ThreadPoolExecutor(1)                     # System 2 thinks beside System 1
+    helper = ThreadPoolExecutor(1)                      # the crew prepares while the ship coasts
+    preparing, enough = [None], threading.Event()
     mind = System1(data, out, record, log, LIMIT["train_after"])
     sim = Simulator(a.io)
     stats = {"flights": 0, "departure": 0, "correction": 0, "braking": 0, "trim": 0, "orbits": 0, "in_a_row": 0,
@@ -336,7 +338,7 @@ def main():
         quick = bool(known) and not ahead
         run = rehearsal(kind, state, t, fuel, T["ready_s"] if quick else lead)
         pending = None                  # (System 2's thought, then the slot its answer fills)
-        while not done and (pending or time.time() < stop):
+        while not done and not enough.is_set() and (pending or time.time() < stop):
             if count >= LIMIT[kind]:
                 break
             if quick and not known:         # memory has none that reaches in time: search, with time to think
@@ -421,7 +423,7 @@ def main():
         memory.note("pilot", "rehearsals", json.dumps({"burn": kind, "reached": done, "ahead": ahead, "count": count,
                     **({"direction": best[1][0], "x": best[1][1], "dv": best[1][2], "rehearsed": best[3]} if best else {}),
                     "helped": counts, "run": a.run, "seconds": round(time.time() - began, 1)}),
-                    "success" if done else "failure")
+                    "success" if done else "open" if enough.is_set() else "failure")   # cut short is not failed
         # a burn that misses the goal is not flown; only at the Moon, which will not wait, is the best one taken
         if best is None or not (done or late_ok):
             return None
@@ -431,6 +433,33 @@ def main():
         if best[4]:
             made["braking_ahead"] = best[4]
         return made
+
+    # ---- while the ship coasts: the crew rehearses what the coast leads to ----
+    def prepare(facts, state, t, fuel, span):
+        """Every kind of burn that can be chosen when the coast ends is searched now. What is found is in OSG by
+        then, and System 1's search starts from it. System 2 and the controls are not used."""
+        try:
+            state = moon.state_from(moon.forecast(compute, state, wait_s=span)["after"])
+            there = {**facts, "tgt_dist_km": math.dist(state[0:3], state[6:9]) / 1000}
+            for kind, k in KINDS.items():
+                if enough.is_set():
+                    return
+                if not all(low <= there[x] <= high for x, (low, high) in k["when"].items()):
+                    continue
+                on_track = k["judge"] == "pass" and not k.get("leaves")
+                if on_track and not moon.score(compute, there, bands=SC["passing"]):
+                    continue                                     # no correction is needed
+                plan(kind, state, t + span, fuel, ahead=True, stop=deadline)
+        except Exception as e:                                   # lost preparation must not end the flight
+            log({"prepare_error": repr(e)})
+
+    def settle():
+        """The preparing stops after its current rehearsals: the crew's tools are the flight's again."""
+        if preparing[0]:
+            enough.set()
+            preparing[0].result()
+            preparing[0] = None
+            enough.clear()
 
     # ---- flying: one simulator, one flight after another ----
     flight = {"attempt": None, "phase": "start", "burns": [], "man": None, "checked": 0.0, "until": 0.0,
@@ -448,6 +477,7 @@ def main():
         """The flight has ended. What it taught is stored for the next one, whether it reached the goal or not."""
         wall, sim_t = flight["began"]
         crew_s = round(time.time() - wall)                   # read first: saving and training are not the flight
+        settle()
         obs = sim.obs if sim.obs["attempt"] == flight["attempt"] else flight["last"]
         if cut:                                              # unfinished, not failed: the last choice is not judged
             flight["decision"] = None
@@ -511,6 +541,7 @@ def main():
 
     def decide(obs):
         """The ship is free: System 0 checks the ends of a flight, System 1 chooses what to do."""
+        settle()
         seen = {**obs, "days_gone": (obs["t"] - flight["left_at"]) / 86400 if flight["left_at"] else 0}
         for end in R["ends"]:                                       # how a flight can end in failure, as OSG holds it
             if all(low <= seen[x] <= high for x, (low, high) in end["when"].items()):
@@ -537,6 +568,8 @@ def main():
             flight["decision"] = None                        # nothing was flown: there is no effect to judge
         span = min(T["reassess_h"] * 3600, max(60.0, T["coast_share"] * facts["pass_in_s"]))
         flight["until"], flight["phase"] = sim.obs["t"] + span, "coast"
+        obs = sim.obs
+        preparing[0] = helper.submit(prepare, facts_of(obs), moon.state_of(obs), obs["t"], obs["fuel_kg"], span)
         return None
 
     def step():
@@ -605,6 +638,7 @@ def main():
             look()
             sim.send(step())
     finally:                                                 # whatever ends the run, the flight under way is saved
+        settle()
         if flight["phase"] not in ("start", "restoring"):
             over(False, "the run ended during the flight", cut=True)
 
