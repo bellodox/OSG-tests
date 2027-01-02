@@ -3,6 +3,23 @@
 Sources: SpaceXpanse Metaverse Simulator user manual (`Doc/SpaceXpanse.txt`) and
 `Src/Vessel/ShuttlePB/ShuttlePB.cpp`, commit 3264a944, MIT license (notice at the end).
 
+## Briefing for this ship (ShuttlePB): to orbit, then to the Moon
+This is the single-seat ShuttlePB, not the Space Cruiser. The runway take-off in the user manual is for the Space Cruiser.
+The ShuttlePB takes off vertically on its hover engine, then uses the main engine.
+
+To orbit:
+1. Full of fuel the ship weighs about 12300 N and the hover engine gives 15000 N: it needs more than about `hover` 0.82
+   to leave the pad. `hover` 0.6 cannot lift it. Leave the stick alone while on the pad, or the ship can tip over.
+2. Climb level on the hover engine first. Then turn east (heading 90), raise the nose and add the main engine.
+3. Lower the nose as the air thins, to build level speed.
+4. Cut the engines when the peak (`ap_km`) reaches the target height. At the peak, burn `prograde` until the low side
+   (`pe_km`) is above 200 km.
+
+To the Moon, from Earth orbit:
+1. Burn `prograde` by about 3100 m/s, timed so the ship and the Moon arrive together.
+2. Coast for about 3 to 5 days, with small corrections.
+3. At the closest point to the Moon, burn `retrograde` by about 800 to 900 m/s to stay in orbit.
+
 ## Cockpit controls and instruments
 - `main`, `hover` = engine throttles 0..1. `pitch`, `yaw`, `roll` = stick -1..1 (RCS and, in air, elevator and
   ailerons). `rcs_forward`, `rcs_up`, `rcs_right` = small thrusters. `surf` = control surfaces follow the stick.
@@ -45,7 +62,7 @@ A common task is the raising or lowering of apoapsis (highest point of the orbit
 Written for a different, larger winged craft (the manual's glider). Use the method, not its numbers.
 ### Space flight:
 So far we have treated the glider much like a conventional aircraft. Now it is time to aim a bit higher …
-- Take off as before. Turn east (use the compass ribbon at the top edge of the HUD, or the one in the Surface MFD display) and pitch up to 50°.
+- Take off (the ShuttlePB does it on the hover engine, see the briefing). Turn east (use the compass ribbon at the top edge of the HUD, or the one in the Surface MFD display) and pitch up to 50°.
 - As you gain altitude, you will notice that your craft starts behaving differently, due to the reduction in atmospheric pressure. One of the effects is a loss of lift, which causes the flight path indicator (the ⊕ HUD marker) slowly to drift down. Another effect is the loss of response from your aerodynamic control surfaces.
 - At about 40 km altitude your glider will start to drop its nose even while you are pulling back on the stick. That isn’t a problem for now – we have already left the denser parts of the atmosphere, and need to pick up horizontal speed to enter orbit anyway, so the levelling of the trajectory is a typical ascent profile for spacecraft – but before the flight path drops too low and you start to lose altitude, it is time to activate the RCS (Reaction Control System) by clicking on the right of the RCS Mode dial (on the right side of the instrument panel) or by pressing Num. You are now controlling your craft with attitude thrusters. The controls for pitch, yaw and roll remain the same, but the handling will feel different – without atmospheric friction, your craft will continue rotating until an opposite force is applied. If you lose control, the 5Num key is your friend. It will automatically engage RCS thrusters until any rotation is cancelled out (the killrot autopilot mode).
 - Side note: You can fly most of your ascent trajectory with the Space Cruiser without activating RCS along the way. In fact, at this point you could probably just take your hands off the controls and leave the glider to its own devices, relying on the equilibrium between speed and atmospheric density to take you on a “natural” ascent profile. Try it later! You will need RCS later on to set up the final, orbit circularisation burn.

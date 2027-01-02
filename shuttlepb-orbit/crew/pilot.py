@@ -472,7 +472,9 @@ class Pilot(Crew):
 
     def shared_prompt(self):
         tools = ", ".join(n for n in self.compute.tools)
-        return SHARED.replace("TOOLS", tools)
+        manual = (Path(__file__).parent.parent / "flight-manual.md").read_text(encoding="utf-8")
+        brief = manual.split("\n## Briefing for this ship", 1)[1].split("\n## ")[0]     # advice is given from it too
+        return SHARED.replace("TOOLS", tools) + "\nBRIEFING for this ship" + brief
 
     # ---- OSG: the reflex table ---------------------------------------------------------
     def load_table(self):

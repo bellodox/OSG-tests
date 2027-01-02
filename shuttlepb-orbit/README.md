@@ -29,6 +29,8 @@ time acceleration and undock. Camera views are not given: the models read text o
 keeps the controls where they were set. Time acceleration is refused with an engine or the stick on, and in the air.
 
 ## The flight plan (`crew/planning.py`)
+The flight manual opens with a short briefing for this ship (take-off on the hover engine, then to orbit and to the Moon). Granite gets it with every planning and advice call.
+
 Before the first flight Granite reads what OSG holds (manuals, documents, lessons), writes steps (controls to hold and
 the instrument reading that ends each), and improves them one change at a time. Every change is rehearsed with OSG
 Compute before it is flown. Laya sees the current step with each decision, and is told when the forecast says flying it
