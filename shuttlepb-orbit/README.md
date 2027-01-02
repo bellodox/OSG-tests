@@ -217,7 +217,7 @@ the low side over 50 km and the peak under 1000 km, still there one revolution l
 | Layer | What it does |
 |---|---|
 | System 0 | Plugin and code: wait, turn with the autopilot, burn, cut off |
-| System 1 | Laya: sees the instruments, what coasting leads to and what OSG holds, and chooses the action (coast, departure, correction, braking, trim). It learns from what each choice gained (no change teaches nothing), after every flight, and a successful flight credits the choices on the way. A flight cut off by the end of the run is saved as unfinished, and what failed in the same situation is not tried again. Then it searches the burn. A remembered burn that reaches the goal goes to System 0 at once (only the time to turn the ship); otherwise near misses, then small changes, with 15 minutes to think |
+| System 1 | Laya: sees the instruments, what coasting leads to and what OSG holds, and chooses the action (coast, departure, correction, braking, trim). It learns from what each choice gained (no change teaches nothing), after every flight, and a successful flight credits the choices on the way. A flight cut off by the end of the run is saved as unfinished, and what failed in the same situation is not tried again. Then it searches the burn. A remembered burn that reaches the goal goes to System 0 at once (only the time to turn the ship); otherwise near misses from the most alike situations, then small changes, with 15 minutes to think |
 | System 2 | Granite: only when nothing is known, the search brings no gain, or System 1 asks |
 
 **Time:** the simulator runs on while System 1 thinks (timed command, engines cut at its end) and is held while

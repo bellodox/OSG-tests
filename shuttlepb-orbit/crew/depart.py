@@ -344,16 +344,17 @@ def main():
         # System 1 recalls: burns that reached the goal in the most similar situations, and what else to read.
         records = flown(kind)
         failed = {spot(burn_of(g, kind)) for g in records if not g["ok"]}
-        near = memory.ask({"op": "nearest", "burn": kind, "sit": sit, "n": 1000}).get("items", [])
+        near = memory.ask({"op": "nearest", "burn": kind, "sit": sit, "n": 10 ** 6}).get("items", [])
         # what already failed here is not tried again; "too early" and "no braking found" can still change
         dead = {spot((c["direction"], c["x"], c["dv"])) for c in near
                 if c["similarity"] >= R["same_situation"] and c["score"] > 0
                 and not c["text"].startswith("too early") and not c["text"].endswith("no braking found")}
         tried |= dead
-        near.sort(key=lambda c: (c["score"], -c["similarity"]))           # full hits first, then the nearest misses
+        # like situations first; in them full hits, then the nearest misses
+        near.sort(key=lambda c: (c["similarity"] < R["like_situation"], c["score"], -c["similarity"]))
         known = [burn_of(g, kind) for g in reversed(records) if g["ok"]]
-        known += [(c["direction"], c["x"], c["dv"]) for c in near if c["score"] < 1e6]
-        start = next((spot(v) for c in near for v in [(c["direction"], c["x"], c["dv"])] if spot(v) in dead), None)
+        known += [(c["direction"], c["x"], c["dv"]) for c in near if c["score"] < 2 * SC["not_held"]]
+        start = next((spot(v) for c in near for v in [(c["direction"], c["x"], c["dv"])] if spot(v) in dead - failed), None)
         known = list({spot(v): limited(kind, v) for v in known
                       if spot(v) not in failed and (spot(v) not in dead or spot(v) == start)}.values())[:3 * together]
         read = memory.graphrag(f"{kind} burn. {seen}", 700)
