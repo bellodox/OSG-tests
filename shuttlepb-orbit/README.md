@@ -214,39 +214,26 @@ With `empty records` in the trigger file a run starts with nothing stored. It ke
 Each flight starts in a 250 km circular orbit in the Moon's orbital plane (500 kg fuel). Goal: orbit of the Moon with
 the low side over 50 km and the peak under 1000 km, still there one revolution later, five times in a row.
 
-**The crew chooses every burn:** direction (prograde, retrograde, normal, antinormal, against the Moon-relative
-motion), start and dv. There are four kinds: departure, correction on the way, braking, and trim in orbit round the
-Moon. Each is rehearsed before it is flown, three at once on three OSG Compute servers that share one store. The one
-simulator flies the flights one after another.
-
 | Layer | What it does |
 |---|---|
-| System 0 | This code and the plugin wait, turn the ship with the autopilot, burn and cut off |
-| System 1 | Laya and a reflex search: recall burns that reached the goal in the most similar situations (OSG Multi nearest-vector search), pick which memory to read, the next changes and the step size |
-| System 2 | Granite, only when there is nothing to start from, no gain in 40 rehearsals, or System 1 asks |
+| System 0 | Plugin and code: wait, turn with the autopilot, burn, cut off |
+| System 1 | Laya: sees the instruments, what coasting leads to and what OSG holds, and chooses the action (coast, departure, correction, braking, trim). It is trained on what its choices gained. Then it searches the burn: recalled burns first (near misses too), then small changes |
+| System 2 | Granite: only when nothing is known, the search brings no gain, or System 1 asks |
 
-**System 1 learns during the run:** every 24 new picks its decision layers are retrained beside the flying
-(`crew/learn_laya.py`) and swapped in; they are kept for later runs. A result that answers at random is not taken.
+**Time:** the simulator runs on while System 1 thinks (timed command, engines cut at its end) and is held while
+System 2 thinks. Meanwhile System 1 goes on rehearsing on three OSG Compute servers that share one store.
 
-**Rules are in OSG, not in the code:** vehicle facts, start, goal, kinds of burn, moves, step sizes, limits, timing,
-memory kinds and the commander's instructions are seeded once from `crew/rules.json` into OSG Multi and read back
-from there. A higher `version` in the file replaces them.
+**OSG is the memory:** rules, scoring, instructions and every document (this one, the flight manual, the simulator
+manual) are linked records in OSG Multi, read with GraphRAG: by words, by meaning (embeddings) and along the links.
+Rules come from `crew/rules.json`; a higher `version` replaces them.
 
-**OSG tools the agents have** (`crew/agent.py`): every OSG Compute tool, OSG Multi (notes, search, context, flight
-samples, events, similar situations, saving findings), a forecast of one burn, and the ship's throttle, RCS and
-autopilot buttons.
+**Learning:** every choice and its gain, every rehearsal (failed searches too), every flown burn, each flight's lesson
+and path, and the time each flight took go into OSG Multi. Only code writes what happened; Granite cannot.
 
-**Calculations** are done by OSG Compute (`osg_flight`, added in Compute.18): flight under Earth, Moon and Sun gravity,
-burns, closest pass, braking needed, orbit round the Moon. Every call and reply is in `calls.jsonl`.
-
-**Memory that adds up:** every flight, failed ones too, leaves a lesson, its burns, its rehearsed cases and its path
-in OSG Multi. **Reassessing:** every 6 simulated hours on the way the pass is forecast again and corrected if it will
-miss; a wrong orbit after braking is repaired with a trim burn.
-
-**Harness:** `crew/harness.py` (simulator files, full log, OSG Multi and Compute), `crew/agent.py` (System 1 and 2),
-`crew/moon.py` (asks `osg_flight`), `crew/depart.py` (rehearse and fly).
+**Starting it** (words in `shuttlepb-orbit/trigger`): `moon` runs it; `NN minutes` sets the length; `empty records`
+starts with no flight experience; `learned only` turns off Granite and new searches, so only what OSG already holds
+is flown. Records are kept in `shuttlepb-orbit/moon-data`. `summary.json` of each run holds `learned_only`,
+`memory_at_start` and `flight_times`.
 
 **Not the crew's choice:** placing the ship at the start, and time acceleration. Rehearsed burns use the main engine
 only. The sign of "normal" in the forecast has not been checked against the simulator yet (`smoke.py` checks it).
-
-To run it, put `moon` in `shuttlepb-orbit/trigger`; its records are kept in `shuttlepb-orbit/moon-data`.
