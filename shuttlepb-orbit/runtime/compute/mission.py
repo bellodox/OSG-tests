@@ -180,8 +180,16 @@ def features(v):
     if v['of'] == 'angle':                                   # a burn chosen by where the target is
         out = [f['distance_m'] / s['distance_m'], f['angle_deg'] / 360, f['fuel_kg'] / s['fuel_kg']]
     elif v['of'] == 'pass':                                  # a burn chosen by the pass ahead
-        out = [max(0.0, f['pass_km'] * 1000) / s['pass_height_m'], f['speed_m_s'] / s['pass_speed_m_s'],
-               f['fuel_kg'] / s['fuel_kg']]
+        # pass height and distance by powers of ten (a far miss does not saturate), the time left, how far the target
+        # is from the origin body, and on which side of the target the ship passes (the other side needs the other burn).
+        # The ranges come from the rules, so that other bodies and distances need other rules, not other code.
+        r = [a - b for a, b in zip(f['r'], f['tgt_r'])]
+        w = [a - b for a, b in zip(f['v'], f['tgt_v'])]
+        side = sum(a * b for a, b in zip(_cross(r, w), _cross(f['tgt_r'], f['tgt_v'])))
+        out = [math.log10(1 + max(0.0, f['pass_km'])) / s['range_log10_km'], f['speed_m_s'] / s['pass_speed_m_s'],
+               f['fuel_kg'] / s['fuel_kg'], math.log10(1 + math.hypot(*r) / 1000) / s['range_log10_km'],
+               f['pass_in_s'] / s['time_s'], math.hypot(*f['tgt_r']) / s['target_m'],
+               1.0 if side > 0 else 0.0]
     else:                                                    # a choice of action
         out = [round(min(1.0, max(0.0, x)), 4) for x in (
             f['tgt_dist_km'] * 1000 / s['distance_m'], f['ecc'], math.log10(1 + max(0.0, f['pass_km'])) / 6,
@@ -189,11 +197,30 @@ def features(v):
     return {'features': out}
 
 
+def span(v):
+    """How long to coast before looking again: a share of the time to the closest pass or, moving away after leaving,
+    the time in which the distance grows by that share."""
+    if v['receding'] and v['pass_in_s'] < 1:
+        left = v['dist_km'] * 1000 / max(1.0, v['speed_m_s'])
+    else:
+        left = v['pass_in_s']
+    return {'span_s': min(v['max_s'], max(60.0, v['share'] * left))}
+
+
+def off(v):
+    """Degrees between where the ship's nose points and where this burn has to push."""
+    about = v['about_target'] or v['direction'] == 'against_target'
+    seen = [a - (b if about else 0.0) for a, b in zip([*v['r'], *v['v']], [*v['tgt_r'], *v['tgt_v']])]
+    way = flight.heading(seen, 'against_body' if v['direction'] == 'against_target' else v['direction'])
+    along = sum(a * b for a, b in zip(_unit(v['nose']), way))
+    return {'off_deg': math.degrees(math.acos(max(-1.0, min(1.0, along))))}
+
+
 def mean(v):
     return {'mean': {name: sum(g) / len(g) for name, g in v['groups'].items() if g}}
 
 
-SUMS = {'place': place, 'period': period, 'features': features, 'mean': mean}
+SUMS = {'place': place, 'period': period, 'features': features, 'mean': mean, 'span': span, 'off': off}
 
 
 def run(a, b):

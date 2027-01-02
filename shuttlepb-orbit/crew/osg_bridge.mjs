@@ -101,6 +101,7 @@ const VERBS = [       // every field is a symbol; the first is always the time i
   ['ack', 3, 'takes the {2} order'],
   ['result', 6, 'flew the {2} burn; aim reached: {3} (1 yes, 0 no); {4} / {5} km'],
   ['missed', 4, 'did not fly the {2} burn: found {3} s after its start'],
+  ['unaimed', 4, 'did not fly the {2} burn: the nose stayed {3} degrees off its direction'],
   ['claim', 6, 'claims a {1} burn: {2}, x {3}, dv {4} ({5})'],
   ['verdict', 8, 'checked the {3} claim {4} x {5} dv {6}: {2}; score {7} (0 reaches the aim)']
 ];
@@ -183,7 +184,7 @@ async function handle(m) {
       if (n.kind !== 'cases') continue;
       try {
         const r = JSON.parse(n.text);
-        if (r.burn !== m.burn) continue;
+        if (r.burn !== m.burn || r.sit.length !== m.sit.length) continue;   // measured the same way
         for (const c of r.cases) {
           const row = { ...c, sit: r.sit, run: r.run };
           if (c.direction === undefined) rows.push(row); else latest.set(JSON.stringify([r.sit, c.direction, c.x, c.dv]), row);

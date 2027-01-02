@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """The small harness between the crew, the simulator, OSG Multi and OSG Compute. The rules of the task are not in
 the code: they are stored in OSG Multi (seeded once from rules.json) and read back from there."""
-import json, queue, subprocess, sys, threading, time, urllib.request
+import json, os, queue, subprocess, sys, threading, time, urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).parent
@@ -165,12 +165,20 @@ class Memory:
         actions = {"coast": {"means": "keep flying without engine"}, **R["kinds"]}
         nodes = [{"id": f"agent:action:{k}", "task": f"action {k}", "decision": json.dumps(x)[:900], "outcome": "",
                   "tags": [k, "action"]} for k, x in actions.items()]
+        goals = json.loads((HERE / "goals.json").read_text(encoding="utf-8"))
+        goal = os.environ.get("ORBIT_GOAL") or "moon-orbit"
+        others = {mark: name for name, g in goals.items() if name != goal for mark in g.get("stated_in", [])}
         words = {k: k for k in actions} | {"capture": "braking", "insertion": "braking", "translunar": "departure"}
 
         def add(ident, title, text, tag):
+            for mark, name in others.items():       # another goal's statement: the record says whose it is instead
+                if mark in title or mark in text:
+                    title = title.replace(mark, f"the {name} test")
+                    text = f"Belongs to the {name} test, which has a different goal from this flight."
             about = {f"agent:action:{a}" for w, a in words.items() if w in (title + " " + text).lower()}
             nodes.append({"id": f"agent:doc:{ident}", "task": title, "decision": text, "outcome": "", "tags": [tag],
                           "about": sorted(about)})
+        add("goal", "goal of this flight", f"The goal of this flight: {goals[goal]['text']}.", "goal")
         for name in ("guide", "commander"):
             add(name, f"instructions: {name}", R[name], "instructions")
         for name, value in R.items():
@@ -205,6 +213,20 @@ class Computers:
         for c in self.all:
             self.free.put(c)
         self.tools = self.all[0].tools
+        self.solo = threading.Lock()
+
+    def alone(self, name, args):
+        """One call with every other server idle, so that it has the machine's time to itself."""
+        with self.solo:
+            held = [self.free.get() for _ in self.all]
+            try:
+                began = time.time()
+                out = held[0].call(name, args)
+            finally:
+                for c in held:
+                    self.free.put(c)
+        self.record("compute", name, "pilot alone", args, out, round(time.time() - began, 3))
+        return out
 
     def __call__(self, name, args):
         c = self.free.get()

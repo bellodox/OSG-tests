@@ -42,8 +42,21 @@ def push(dv, fuel, direction):
             "direction": "against_target" if direction == "against_moon" else direction, "nose_out_rad": NOSE_OUT}
 
 
+class NotComputed(RuntimeError):
+    """OSG Compute could not finish within its time limit, even alone."""
+
+
+def _over_limit(out):
+    return not out.get("ok") and (out.get("error") or {}).get("code") == "BUDGET_EXHAUSTED"
+
+
 def mission(call, op, **args):
-    out = call("osg_mission", {"op": op, "budget": {"max_ms": 10000, "max_work": 30000000}, **args})
+    asked = {"op": op, "budget": {"max_ms": 10000, "max_work": 30000000}, **args}
+    out = call("osg_mission", asked)
+    if _over_limit(out):                                # beside the others it was too slow: again with nothing beside it
+        out = getattr(call, "alone", call)("osg_mission", asked)
+    if _over_limit(out):
+        raise NotComputed(f"osg_mission {op}: {out.get('error')}")
     if not out.get("ok"):
         raise RuntimeError(f"osg_mission {op}: {out.get('error')}")
     return out

@@ -1,5 +1,5 @@
 {
- "version": 8,
+ "version": 9,
  "facts": {"gm_earth": 398600441800000.0, "gm_moon": 4904000000000.0, "gm_sun": 1.32712440018e20,
    "earth_radius_m": 6371010.0, "moon_radius_m": 1738000.0, "empty_kg": 500.0, "exhaust_m_s": 50000.0,
    "thrust_n": 30000.0, "nose_out_rad": 0.0039, "capture_peak_m": 950000.0,
@@ -34,8 +34,8 @@
  "limits": {"departure": 400, "correction": 60, "braking": 150, "trim": 100, "stuck": 40, "ask_after": 10,
    "together": 3, "train_after": 24, "repairs": 5},
  "timing": {"near_moon_km": 60000, "braking_zone_km": 30000, "reassess_h": 6, "forecast_days": 6,
-   "ready_s": 200, "lead_s": 900, "coast_share": 0.3, "min_wait_s": 30, "warp_100_above_s": 900, "warp_10_above_s": 130},
- "scales": {"distance_m": 4.1e8, "fuel_kg": 500, "pass_height_m": 2e7, "pass_speed_m_s": 8000},
+   "ready_s": 200, "lead_s": 900, "coast_share": 0.3, "min_wait_s": 30, "aim_deg": 5, "warp_100_above_s": 900, "warp_10_above_s": 130},
+ "scales": {"distance_m": 4.1e8, "fuel_kg": 500, "pass_speed_m_s": 8000, "time_s": 518400, "target_m": 4.5e8, "range_log10_km": 6},
  "spread_points": 4,
  "untried_value": 0.5,
  "same_gain": 0.1,

@@ -113,6 +113,22 @@ def _coast(gm, state, seconds, watch, stop_past, b):
             return state, best, t, steps
 
 
+def heading(seen, way_of):
+    """The unit direction a burn pushes in; seen: the vessel's position and speed from the reference body."""
+    if way_of in ('against_body', 'retrograde'):
+        way = [-x for x in seen[3:6]]
+    elif way_of == 'prograde':
+        way = seen[3:6]
+    else:                                                   # normal: along r x v of the reference body
+        r, v = seen[0:3], seen[3:6]
+        way = [r[1] * v[2] - r[2] * v[1], r[2] * v[0] - r[0] * v[2], r[0] * v[1] - r[1] * v[0]]
+        if way_of == 'antinormal':
+            way = [-x for x in way]
+    size = math.dist(way, (0, 0, 0))
+    req(size > 0, 'Burn direction undefined at zero speed')
+    return [w / size for w in way]
+
+
 def _burn(gm, state, burn, watch, b, parts=12):
     """A burn cut into parts, each a push in the middle of a short coast. Returns state, mass left, seconds."""
     exhaust, thrust, mass, dv = burn['exhaust_m_s'], burn['thrust_n'], burn['mass_kg'], burn['dv_m_s']
@@ -126,20 +142,7 @@ def _burn(gm, state, burn, watch, b, parts=12):
         way_of, ref = burn['direction'], burn.get('body', 0)
         # position and speed of the vessel as seen from the reference body
         seen = [s[a] - (state[ref][a] if ref else 0.0) for a in range(6)]
-        if way_of == 'against_body':
-            way = [-x for x in seen[3:6]]
-        elif way_of == 'prograde':
-            way = seen[3:6]
-        elif way_of == 'retrograde':
-            way = [-x for x in seen[3:6]]
-        else:                                               # normal: along r x v of the reference body
-            r, v = seen[0:3], seen[3:6]
-            way = [r[1] * v[2] - r[2] * v[1], r[2] * v[0] - r[0] * v[2], r[0] * v[1] - r[1] * v[0]]
-            if way_of == 'antinormal':
-                way = [-x for x in way]
-        size = math.dist(way, (0, 0, 0))
-        req(size > 0, 'Burn direction undefined at zero speed')
-        way = [w / size for w in way]
+        way = heading(seen, way_of)
         nose = burn.get('nose_out_rad', 0.0)
         if nose:                                            # nose turned away from the origin body by this angle
             r = s[0:3]

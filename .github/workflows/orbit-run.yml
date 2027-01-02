@@ -6,7 +6,9 @@ on:
       minutes: { description: "crew wall-clock minutes", default: "335" }
   push:
     branches: [orbit-test]
-    paths: ["shuttlepb-orbit/runtime/**", "shuttlepb-orbit/trigger", ".github/workflows/orbit-run.yml"]
+    paths: ["shuttlepb-orbit/trigger"]
+
+concurrency: { group: orbit-crew, cancel-in-progress: false }
 
 permissions:
   contents: write
@@ -19,6 +21,8 @@ jobs:
       MINUTES: ${{ inputs.minutes }}
       GH_TOKEN: ${{ github.token }}
     steps:
+      - shell: pwsh
+        run: '"JOB_START=$([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())" >> $env:GITHUB_ENV'
       - uses: actions/checkout@v7
       - uses: actions/checkout@v7
         with: { repository: bellodox/OSGSim, ref: 95a186eda6b658c7ce3b4818cb2197d031326801, path: osgsim }
@@ -44,6 +48,7 @@ jobs:
           curl.exe -sSfL -o granite.gguf https://huggingface.co/ibm-granite/granite-4.2-3b-GGUF/resolve/main/granite-4.2-3b-Q4_K_M.gguf
           if ($LASTEXITCODE) { exit 1 }
       - name: Crew flight
+        timeout-minutes: 340      # a backstop: the data must still be saved before the job's 360 minutes end
         shell: pwsh
         env:
           USE_TF: "0"
@@ -52,6 +57,9 @@ jobs:
           if (-not $env:MINUTES) {      # a push names the length in the trigger file, for example "40 minutes"
             $env:MINUTES = if ((Get-Content shuttlepb-orbit/trigger -Raw) -match '(\d+) minutes') { $Matches[1] } else { '335' }
           }
+          # leave 45 minutes after the flight for the last trainings (up to 30) and for saving the data
+          $cap = [math]::Floor(315 - ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - [long]$env:JOB_START) / 60)
+          if ([double]$env:MINUTES -gt $cap) { "crew minutes cut from $env:MINUTES to $cap"; $env:MINUTES = "$cap" }
           # "empty records" in the trigger file: start with nothing stored, in a folder of its own, and leave data/ as it is
           $data = "shuttlepb-orbit/data"
           if ((Get-Content shuttlepb-orbit/trigger -Raw) -match 'empty records') { $data = "shuttlepb-orbit/results/run-$env:GITHUB_RUN_ID/data" }
@@ -93,4 +101,4 @@ jobs:
           git push -q
       - uses: actions/upload-artifact@v7
         if: always()
-        with: { name: crew-run, path: "out\n${{ env.DATA || 'shuttlepb-orbit/data' }}" }
+        with: { name: crew-run, path: "out\n!out/laya*/**\n${{ env.DATA || 'shuttlepb-orbit/data' }}" }

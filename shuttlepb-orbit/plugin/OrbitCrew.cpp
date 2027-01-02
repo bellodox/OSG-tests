@@ -179,11 +179,13 @@ private:
       oapiGetRelativePos(sun, pad.rbody, &s);
       oapiGetRelativeVel(sun, pad.rbody, &sv);
     }
-    char b[700];
+    VECTOR3 nose = _V(0, 0, 0);
+    v->GlobalRot(_V(0, 0, 1), nose);     // where the main engine pushes, in the same axes
+    char b[800];
     snprintf(b, sizeof b,
-      ",\"r\":[%.1f,%.1f,%.1f],\"v\":[%.4f,%.4f,%.4f],\"tgt_r\":[%.0f,%.0f,%.0f],\"tgt_v\":[%.5f,%.5f,%.5f],"
+      ",\"nose\":[%.6f,%.6f,%.6f],\"r\":[%.1f,%.1f,%.1f],\"v\":[%.4f,%.4f,%.4f],\"tgt_r\":[%.0f,%.0f,%.0f],\"tgt_v\":[%.5f,%.5f,%.5f],"
       "\"sun_r\":[%.0f,%.0f,%.0f],\"sun_v\":[%.4f,%.4f,%.4f]",
-      r.x, r.y, r.z, w.x, w.y, w.z, m.x, m.y, m.z, mv.x, mv.y, mv.z, s.x, s.y, s.z, sv.x, sv.y, sv.z);
+      nose.x, nose.y, nose.z, r.x, r.y, r.z, w.x, w.y, w.z, m.x, m.y, m.z, mv.x, mv.y, mv.z, s.x, s.y, s.z, sv.x, sv.y, sv.z);
     return b;
   }
 

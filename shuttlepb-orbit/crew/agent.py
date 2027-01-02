@@ -5,6 +5,7 @@ run goes on, on what its picks led to. System 2 (Granite) is called only when Sy
 OSG Compute tool, the OSG memory and the ship's own controls, and calls them itself."""
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -96,6 +97,11 @@ class System1:
             if process.returncode == 0:
                 self.model = self.laya.load(str(out))
                 self.trainings += 1
+                for old in self.out.glob("laya*"):            # about 640 MB each: only the one in use stays
+                    if old.is_dir() and old != out:
+                        shutil.rmtree(old, ignore_errors=True)
+            else:
+                shutil.rmtree(out, ignore_errors=True)
         if not self.new or not (wait or now) and self.new < self.train_after or len(self.rows) < 20:
             return
         self.new = 0
