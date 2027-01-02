@@ -2,6 +2,9 @@
 param([string]$Sim, [string]$Llama, [string]$Model, [string]$Multi, [string]$Compute,
       [string]$Data, [string]$Out, [string]$Run, [double]$Minutes = 10, [string]$Goal = "earth-orbit")
 $ErrorActionPreference = 'Stop'
+$began = Get-Date
+$both = $Goal -eq "both"            # pad to orbit, then from that orbit to the Moon
+if ($both) { $Goal = "earth-orbit" }
 New-Item -ItemType Directory -Force $Out, $Data, "$Out/io" | Out-Null
 $Out = (Resolve-Path $Out).Path; $Sim = (Resolve-Path $Sim).Path
 Copy-Item "$PSScriptRoot/orbit.scn" "$Sim/Scenarios/"
@@ -13,7 +16,7 @@ if ((Get-Content "$PSScriptRoot/trigger" -Raw) -match 'start date MJD (\d+(\.\d+
 $env:ORBIT_RUN = $Run
 $aim = (Get-Content "$PSScriptRoot/crew/goals.json" -Raw | ConvertFrom-Json).$Goal
 if (-not $aim) { throw "no goal named $Goal in goals.json" }
-$env:ORBIT_GOAL = $Goal; $env:ORBIT_TARGET = $aim.target; $env:ORBIT_CEILING_KM = $aim.reset_above_km
+$env:ORBIT_GOAL = $Goal; $env:ORBIT_TARGET = if ($both) { "Moon" } else { $aim.target }; $env:ORBIT_CEILING_KM = $aim.reset_above_km
 $env:ORBIT_IO = "$Out/io"; $env:ORBIT_CMD_TIMEOUT = "1800"; $env:ORBIT_SAMPLE_S = "5"
 # Physical cores or all threads: measure, then use the faster one.
 $bench = (Get-ChildItem $Llama -Recurse -Filter llama-bench.exe | Select-Object -First 1).FullName
@@ -38,9 +41,18 @@ $simulator = Start-Process "$Sim/Modules/Server/SpaceXpanse.exe" -WorkingDirecto
   -ArgumentList "-s orbit -f 0.01 -p OrbitCrew"
 try {
   $program = if ($Goal -eq "moon-orbit") { "depart.py" } else { "pilot.py" }
+  $left = { [math]::Max(0, $Minutes - ((Get-Date) - $began).TotalMinutes) }   # both parts share the time
   python "$PSScriptRoot/crew/$program" --io "$Out/io" --out $Out --data $Data --multi $Multi --compute $Compute `
-    --run $Run --minutes $Minutes
+    --run $Run --minutes (& $left)
   $code = $LASTEXITCODE
+  if ($both -and $code -eq 0 -and (Test-Path "$Out/reached.json")) {
+    Copy-Item "$Out/summary.json" "$Out/summary-orbit.json"
+    $env:ORBIT_GOAL = "moon-orbit"; $env:ORBIT_REACHED = "$Out/reached.json"
+    "Orbit reached. Part 2, to the Moon, with $([math]::Round((& $left))) minutes left."
+    python "$PSScriptRoot/crew/depart.py" --io "$Out/io" --out $Out --data $Data --multi $Multi --compute $Compute `
+      --run $Run --minutes (& $left)
+    $code = $LASTEXITCODE
+  }
 } finally {
   if ($simulator.HasExited) { "simulator exited early with code $($simulator.ExitCode)" }
   Stop-Process -Id $simulator.Id, $server.Id -Force -ErrorAction SilentlyContinue

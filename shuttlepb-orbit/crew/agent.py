@@ -88,7 +88,7 @@ class System1:
             process, out, began = self.training
             if wait:
                 try:
-                    process.wait(900)
+                    process.wait(300)
                 except subprocess.TimeoutExpired:
                     process.kill()
             if process.poll() is None:

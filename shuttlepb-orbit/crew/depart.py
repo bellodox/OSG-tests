@@ -682,6 +682,10 @@ def main():
         preparing[0] = helper.submit(prepare, facts_of(obs), moon.state_of(obs), obs["t"], obs["fuel_kg"], span)
         return None
 
+    path = os.environ.get("ORBIT_REACHED")             # where the ascent ended: r, v and fuel
+    orbit_from, moved_in = json.loads(Path(path).read_text()) if path else None, [False]
+    GOALS = json.loads((Path(__file__).parent / "goals.json").read_text(encoding="utf-8"))
+
     def step():
         """System 0: the next command for the ship."""
         obs, phase = sim.obs, flight["phase"]
@@ -693,8 +697,17 @@ def main():
         if flight["phase"] == "start":
             flight.update(burns=[], man=None, left_at=0.0, decision=None, chosen=[], began=(time.time(), None),
                           rehearsed=stats["rehearsals"], held=held_s[0], report="")
-            sim.send(restore_line(obs, R["start"]["moon_ahead_deg"], lambda v: sums("place", v), R["start"]), "restore.txt")
-            flight["phase"], flight["attempt"] = "restoring", obs["attempt"]
+            if not orbit_from:
+                sim.send(restore_line(obs, R["start"]["moon_ahead_deg"], lambda v: sums("place", v), R["start"]), "restore.txt")
+                flight["phase"], flight["attempt"] = "restoring", obs["attempt"]
+            elif not moved_in[0]:                   # the ship is there already: only lift the height limit
+                moved_in[0] = True
+                sim.send(f"{sim.seq} 3 {GOALS['moon-orbit']['reset_above_km']}", "restore.txt")
+                flight.update(phase="free", attempt=obs["attempt"], began=(flight["began"][0], obs["t"]), last=obs)
+            else:                                   # a lost flight: back to the orbit the crew reached
+                sim.send(" ".join(str(x) for x in (sim.seq, 2, 0.0, *orbit_from["r"], *orbit_from["v"], orbit_from["fuel_kg"])),
+                         "restore.txt")
+                flight["phase"], flight["attempt"] = "restoring", obs["attempt"]
             return command(sim.seq, 0.2)
         if flight["phase"] == "restoring":
             if obs["attempt"] == flight["attempt"]:

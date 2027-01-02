@@ -48,7 +48,7 @@ jobs:
           curl.exe -sSfL -o granite.gguf https://huggingface.co/ibm-granite/granite-4.2-3b-GGUF/resolve/main/granite-4.2-3b-Q4_K_M.gguf
           if ($LASTEXITCODE) { exit 1 }
       - name: Crew flight
-        timeout-minutes: 340      # a backstop: the data must still be saved before the job's 360 minutes end
+        timeout-minutes: 325      # a backstop: the data must still be saved within the job's 5.5 hours
         shell: pwsh
         env:
           USE_TF: "0"
@@ -57,8 +57,8 @@ jobs:
           if (-not $env:MINUTES) {      # a push names the length in the trigger file, for example "40 minutes"
             $env:MINUTES = if ((Get-Content shuttlepb-orbit/trigger -Raw) -match '(\d+) minutes') { $Matches[1] } else { '335' }
           }
-          # leave 45 minutes after the flight for the last trainings (up to 30) and for saving the data
-          $cap = [math]::Floor(315 - ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - [long]$env:JOB_START) / 60)
+          # 5.5 hours for the whole job: 13 minutes after the flight for the last training and for saving the data
+          $cap = [math]::Floor(317 - ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - [long]$env:JOB_START) / 60)
           if ([double]$env:MINUTES -gt $cap) { "crew minutes cut from $env:MINUTES to $cap"; $env:MINUTES = "$cap" }
           # "empty records" in the trigger file: start with nothing stored, in a folder of its own, and leave data/ as it is
           $data = "shuttlepb-orbit/data"
@@ -67,6 +67,7 @@ jobs:
           "DATA=$data" >> $env:GITHUB_ENV
           # "moon" in the trigger file: the crew works out the departure for the Moon
           $goal = if ((Get-Content shuttlepb-orbit/trigger -Raw) -match '\bmoon\b') { "moon-orbit" } else { "earth-orbit" }
+          if ((Get-Content shuttlepb-orbit/trigger -Raw) -match 'both parts') { $goal = "both" }
           if ($goal -eq "moon-orbit" -and $data -eq "shuttlepb-orbit/data") { $data = "shuttlepb-orbit/moon-data"; New-Item -ItemType Directory -Force $data | Out-Null; "DATA=$data" >> $env:GITHUB_ENV }
           # "learned only" in the trigger file (Moon flight): no System 2, no blind search: what OSG holds, adapted by System 1
           if ((Get-Content shuttlepb-orbit/trigger -Raw) -match 'learned only') { $env:ORBIT_LEARNED_ONLY = "1" }
@@ -79,7 +80,7 @@ jobs:
         run: |
           $keep = "shuttlepb-orbit/results/run-$env:GITHUB_RUN_ID"
           New-Item -ItemType Directory -Force $keep | Out-Null
-          foreach ($f in 'summary.json', 'flights.jsonl', 'training.log', 'crew.jsonl', 'io/samples.jsonl', 'io/restarts.jsonl', 'SpaceXpanse.log') {
+          foreach ($f in 'summary.json', 'summary-orbit.json', 'reached.json', 'flights.jsonl', 'training.log', 'crew.jsonl', 'io/samples.jsonl', 'io/restarts.jsonl', 'SpaceXpanse.log') {
             if (Test-Path "out/$f") { Copy-Item "out/$f" $keep }
           }
           if (Test-Path "$keep/samples.jsonl") { tar -czf "$keep/samples.jsonl.tar.gz" -C $keep samples.jsonl; Remove-Item "$keep/samples.jsonl" }

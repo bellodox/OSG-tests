@@ -325,6 +325,7 @@ private:
     remove(path.c_str());
     if (n != seq) return;
     if (kind == 0) pending = "rewind";
+    else if (kind == 3 && k == 1) ceiling = x[0] * 1000.0;     // the next goal lies higher; nothing else changes
     else if ((kind == 1 && k == SAVED) || (kind == 2 && k == 8)) {
       inertial = kind == 2;
       std::copy(x, x + k, target);
@@ -334,7 +335,7 @@ private:
 
   // Time acceleration only where a player may use it safely: engines off, out of the air.
   void accelerate() {
-    const bool calm = cmd.main <= 0 && cmd.hover <= 0 && !v->GroundContact() && v->GetAltitude() > 1.0e5;
+    const bool calm = cmd.main <= 0 && cmd.hover <= 0 && (v->GroundContact() || v->GetAltitude() > 1.0e5);
     double want = calm ? cmd.warp : 1.0;
     // Rotation left over when the steps turn long grows until the ship's state is no longer a number. As a player
     // does, press Kill Rotation and wait for it before accelerating time.

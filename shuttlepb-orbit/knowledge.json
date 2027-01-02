@@ -1,8 +1,7 @@
 [
  "System 0 executes one policy at a time every physics step: a pitch ramp, heading, main and hover throttle, until an end condition, a limit or a heartbeat. No forces are added and no trajectory is solved for you.",
  "ShuttlePB has body-fixed engines: main thrusts along the nose, hover along ship up. You steer by throttle, attitude, translation thrusters and the autopilot modes, as a player does.",
- "With heading 90 the nose points east. Main thrust accelerates east. Hover thrust with the nose pitched up is tilted backward and accelerates west; with the nose below the horizon it accelerates east. veast in telemetry is the signed eastward ground speed (negative = moving west); orbit needs about +7380 m/s at 200 km.",
+ "With heading 90 the nose points east. Main thrust accelerates east. Hover thrust with the nose pitched up is tilted backward and accelerates west; with the nose below the horizon it accelerates east. veast in telemetry is the signed eastward ground speed (negative = moving west).",
  "Success is periapsis >= 200 km with engines off, read from the simulator. Keep apoapsis under 1000 km. Orbital speed at 200 km is about 7.79 km/s; Earth rotation gives about 0.41 km/s when flying east (heading 90).",
- "OSG Compute certifies supported mathematics only (for example polynomial bounds), not empirical flight physics. Tie every claim to the observations behind it, and keep measured facts apart from predictions.",
- "The 'air pressure is dangerous' warnings of run-52951382042 were a harness fault and are removed: no damage was seen up to 203 kPa dynamic pressure. Do not treat those replans as evidence that a climb was bad."
+ "OSG Compute certifies supported mathematics only (for example polynomial bounds), not empirical flight physics. Tie every claim to the observations behind it, and keep measured facts apart from predictions."
 ]
