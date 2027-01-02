@@ -33,6 +33,8 @@ The flight manual opens with a short briefing for this ship (take-off on the hov
 Granite thinks in every planning, advice and lesson call (up to 2048 thinking tokens, several minutes each on the runner; the
 simulator is paused for up to an hour). A flight with no progress for 5 minutes, on the pad too, asks Granite by itself. Granite rethinks the plan after every third
 failed flight. "records of run <id>" in the trigger file starts a run with what that run stored.
+`system3.py` planted the readings of one real orbit flight and one real Moon flight (both flown with the earlier controls) into
+OSG Multi as System 3's findings. A success in a run seeded this way is assisted.
 
 Before the first flight Granite reads what OSG holds (manuals, documents, lessons), writes steps (controls to hold and
 the instrument reading that ends each), and improves them one change at a time. Every change is rehearsed with OSG
