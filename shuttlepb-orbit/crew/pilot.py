@@ -208,8 +208,13 @@ class Pilot(Crew):
         """The whole plan flown ahead from the pad, one forecast after another."""
         o, t, i, since, began = dict(self.pad), 0.0, 0, 0.0, time.time()
         best, left_ground, end = phi(o), not o.get("landed"), "the rehearsal time ran out"
+        idle = []                                   # steps whose end held before they began
         while t < max_s and time.time() - began < wall_s:
             while i < len(steps) and planning.met(steps[i], readings(o), t - since):
+                if t == since:
+                    s = steps[i]
+                    idle.append(f"step {i + 1} ({s['action']} until {s['until']} {s['is']} {s['value']:g}; it was "
+                                f"already {readings(o).get(s['until'], 0):.0f})")
                 i, since = i + 1, t
             if i == len(steps):
                 end = "all steps done, goal not reached"
@@ -244,6 +249,9 @@ class Pilot(Crew):
         text = (f"{end} in step {min(i + 1, len(steps))} after {t:.0f} s: height {o['alt_m'] / 1000:.1f} km, climb "
                 f"{o['vspeed']:.0f}, level speed {predict.level_speed(o):.0f}, peak {o['ap_km']:.0f} km, low side "
                 f"{o['pe_km']:.0f} km, fuel {o['fuel_kg']:.0f} kg (progress {score:.2f} of 1)")
+        if idle:
+            text = (f"These steps did nothing, because their 'until' was already true when they began: "
+                    f"{'; '.join(idle)}. {text}")
         return {"score": score, "text": text}
 
     def plan_step(self):

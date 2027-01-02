@@ -10,7 +10,9 @@ from harness import http_json
 
 COMMANDER = ("You are the commander of this spacecraft. You plan the flight from its manual, from what earlier flights "
              "left in the crew's memory, and from rehearsals of your own plan. Each step of a plan names one action, "
-             "and the instrument reading at which it is over. Reply with JSON only.")
+             "and the instrument reading at which it is over. 'until' ENDS the step: the next step begins as soon as it "
+             "is true, so it must still be false when its step begins, and become true by doing the step's action. "
+             "It is not a limit to stay within. Reply with JSON only.")
 
 
 def met(step, readings, seconds):
