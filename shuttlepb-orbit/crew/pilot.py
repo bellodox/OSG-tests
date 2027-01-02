@@ -22,8 +22,10 @@ from pathlib import Path
 
 import calc
 import foresee
+import planning
 import predict
 from crew import Crew, MODES, clean_policy, command_line
+from harness import Memory
 
 GOALS = json.loads((Path(__file__).parent / "goals.json").read_text(encoding="utf-8"))
 NAME = os.environ.get("ORBIT_GOAL") or "earth-orbit"
@@ -38,6 +40,7 @@ CALCULATIONS = "calculations" if NAME == "earth-orbit" else f"calculations-{NAME
 ALIKE = 0.97                       # similarity from which a past situation counts for the present one
 TICK, COAST_TICK, DWELL = 0.5, 2.0, 2.0          # simulated seconds
 WAIT_S, WAIT_WARP = 3600.0, 100                  # waiting on the pad, as a player does with time acceleration
+INSTRUMENTS = ("alt_km", "climb_m_s", "level_m_s", "peak_km", "low_km", "fuel_kg")   # a plan step's end is read here
 HEAD = 6                           # options Laya reads at once: her question window is 192 tokens
 
 # name: (main, hover, nose degrees, autopilot mode, heading)
@@ -151,6 +154,16 @@ def policy(name, seconds, obs=None):
                          "heading": heading, "mode": MODES.index(mode), "max_s": seconds})
 
 
+def readings(o):
+    return {"alt_km": o["alt_m"] / 1000, "climb_m_s": o["vspeed"], "level_m_s": predict.level_speed(o),
+            "peak_km": o["ap_km"], "low_km": o["pe_km"], "fuel_kg": o["fuel_kg"]}
+
+
+def does(spec):
+    main, hover, nose, mode, heading = spec
+    return f"main {main:g}, hover {hover:g}, nose {nose:g} degrees, autopilot {mode}, heading {heading:g}"
+
+
 def forecast(obs, name, seconds=60, factors=None):
     """State after flying one action for a while, from the crew's forecast model, with drag and lift
     scaled by what flights measured. Never evidence."""
@@ -184,6 +197,61 @@ class Pilot(Crew):
         heads = self.data / "laya_heads.safetensors"
         if heads.exists():
             self.load_model(self.merge_heads(heads))
+        memory = Memory.over(self.osg, a.run)
+        memory.seed(memory.rules(), NAME)                   # manuals and documents, so that System 2 can ask for them
+        self.pad = None
+        self.planner = planning.Planner(a.llm, memory, self.record, self.log, NAME, GOAL,
+                                        {n: does(s) for n, s in ACTIONS.items()}, INSTRUMENTS, self.rehearse_plan)
+
+    # ---- the plan, rehearsed with OSG Compute before it is flown --------------------------------
+    def rehearse_plan(self, steps, max_s=3000.0, wall_s=90.0):
+        """The whole plan flown ahead from the pad, one forecast after another."""
+        o, t, i, since, began = dict(self.pad), 0.0, 0, 0.0, time.time()
+        best, left_ground, end = phi(o), not o.get("landed"), "the rehearsal time ran out"
+        while t < max_s and time.time() - began < wall_s:
+            while i < len(steps) and planning.met(steps[i], readings(o), t - since):
+                i, since = i + 1, t
+            if i == len(steps):
+                end = "all steps done, goal not reached"
+                break
+            spec = ACTIONS[steps[i]["action"]]
+            if steps[i]["action"] == "wait" and o.get("landed"):
+                i, since = i + 1, t
+                continue
+            seconds = 60.0 if not (spec[0] or spec[1]) and o["alt_m"] > 100000 else 10.0
+            f = self.ahead(o, spec, seconds)
+            o = {k: v for k, v in o.items() if k not in ("mass_kg", "orb_speed", "apt_s", "spin")}
+            o.update(f)
+            t += seconds
+            best = max(best, phi(o))
+            left_ground = left_ground or not o["landed"]
+            if o["pe_km"] >= LOW and o["ap_km"] < PEAK:
+                end = "goal reached"
+                break
+            if f.get("event") == "hits_ground" or (left_ground and o["landed"]):
+                end = "hit the ground"
+                break
+            if o["alt_m"] > predict.CEILING:
+                end = "climbed above the height limit"
+                break
+            if o["vspeed"] < -300 and o["alt_m"] < 60000 and o["pe_km"] < 0:
+                end = "falling"
+                break
+            if not left_ground and t - since > 60:
+                end = "never left the ground"
+                break
+        score = 1.0 if end == "goal reached" else round(min(0.99, 0.5 * (best + phi(o))), 4)
+        text = (f"{end} in step {min(i + 1, len(steps))} after {t:.0f} s: height {o['alt_m'] / 1000:.1f} km, climb "
+                f"{o['vspeed']:.0f}, level speed {predict.level_speed(o):.0f}, peak {o['ap_km']:.0f} km, low side "
+                f"{o['pe_km']:.0f} km, fuel {o['fuel_kg']:.0f} kg (progress {score:.2f} of 1)")
+        return {"score": score, "text": text}
+
+    def plan_step(self):
+        """The step the flight is at, or None without a plan."""
+        steps = self.planner.steps
+        if not (steps and self.flight):
+            return None
+        return steps[min(self.flight.get("at", 0), len(steps) - 1)]
 
     def shared_prompt(self):
         tools = ", ".join(n for n in self.compute.tools)
@@ -386,11 +454,15 @@ class Pilot(Crew):
         near = self.alike(obs) if near is None else near
         state = (f"height {obs['alt_m'] / 1000:.1f}km climb {obs['vspeed']:.0f} level {along(obs):.0f} "
                  f"peak {obs['ap_km']:.0f}km low {obs['pe_km']:.0f}km fuel {obs['fuel_kg']:.0f} nose {obs['pitch']:.0f}. {GOAL}")
+        step = self.plan_step()
+        if step:
+            state += " " + planning.said(step, min(self.flight["at"], len(self.planner.steps) - 1) + 1, len(self.planner.steps))
+        planned = step and step["action"]
 
         def text(a, f):
             main, hover, nose, mode, heading = ACTIONS[a]
             n = self.table.get(key, {}).get(a)
-            t = f"main{main:g} hover{hover:g} nose{nose:g} {mode}" + (f" hdg{heading:g}" if heading != 90 else "")
+            t = ("PLAN " if a == planned else "") + f"main{main:g} hover{hover:g} nose{nose:g} {mode}" + (f" hdg{heading:g}" if heading != 90 else "")
             if f:
                 t += f" >{f['alt_m'] / 1000:.0f}km climb{f['vspeed']:.0f} level{along(f):.0f} peak{f['ap_km']:.0f}"
             return t + (f" flown{n[0]} got{self.value(key, a):.2f}" if n else
@@ -398,8 +470,8 @@ class Pilot(Crew):
 
         def ask(options, forecasts, part):
             criteria = {a: text(a, forecasts.get(a)) for a in options}
-            q = {"a": {"type": "choice", "instructions": "Which action gets closest to orbit? Each shows its controls "
-                       "and what flying it here gave before.", "criteria": criteria}}
+            q = {"a": {"type": "choice", "instructions": "Which action gets closest to the goal? Each shows its controls "
+                       "and what flying it here gave before. PLAN marks the plan's action for this step.", "criteria": criteria}}
             began, p = time.time(), {a: 1 / len(options) for a in options}
             try:
                 p = self.laya.predict(state, q)["answers"]["a"]["probabilities"]
@@ -417,6 +489,9 @@ class Pilot(Crew):
         names = random.sample(list(ACTIONS), len(ACTIONS))
         groups = [names[i:i + HEAD] for i in range(0, len(names), HEAD)]
         finals = [ask(g, {}, i)[0] if len(g) > 1 else g[0] for i, g in enumerate(groups)][:HEAD]
+        if planned and planned not in finals:              # the plan's action is always compared with the others
+            finals = finals[:HEAD - 1] + [planned]
+            random.shuffle(finals)
         ahead = {}
         for a in finals:
             try:
@@ -444,6 +519,8 @@ class Pilot(Crew):
         task = (f"Why you are asked: {why}.\nState: {json.dumps(state)}\nTried here (1.0 is orbit; higher is better): "
                 f"{json.dumps(tried)}\nFlown in similar situations (value, times): "
                 f"{json.dumps({a: [round(v, 2), n] for a, (v, n) in self.alike(obs).items()})}\nBest progress of any flight: {self.best_phi:.2f}, here: {phi(obs):.2f}.")
+        if self.plan_step():
+            task += f"\nThe plan's step here: {json.dumps(self.plan_step())}"
         tools = ["forecast", "search_osg", "finishing_burn", "compute_schema", "compute", "answer"]
         answer_schema = {"type": "object", "required": ["main", "hover", "nose", "heading", "mode", "lesson"],
             "properties": {"main": {"type": "number"}, "hover": {"type": "number"}, "nose": {"type": "number"},
@@ -535,12 +612,17 @@ class Pilot(Crew):
         if obs["t"] < self.disturb:                     # random start of an exam, not learned from
             return self.command(obs, self.disturb_name)
         key, here = cell(obs), phi(obs)
+        plan, moved = self.planner.steps, False
+        if "at" not in f:
+            f["at"], f["since"] = 0, obs["t"]
+        while f["at"] < len(plan) - 1 and planning.met(plan[f["at"]], readings(obs), obs["t"] - f["since"]):
+            f["at"], f["since"], moved = f["at"] + 1, obs["t"], True
         step = f["steps"][-1] if f["steps"] else None
         if step:
             step["peak"] = max(step["peak"], here)
         coasting = self.held == "coast" and obs["alt_m"] > 100000
         stale = step and obs["t"] - f["changed"] > (150 if coasting else 45)
-        if step and not stale and (key == step["key"] or obs["t"] - f["changed"] < DWELL):
+        if step and not stale and not moved and (key == step["key"] or obs["t"] - f["changed"] < DWELL):
             return self.command(obs, self.held)
         name, source = self.decide_cell(obs, key)
         if stale and name == self.held and source != "system2" and key == step["key"]:
@@ -673,6 +755,12 @@ class Pilot(Crew):
         self.ingest()
         self.publish_progress()
         self.train()
+        if not orbit and why != "time_up":
+            flown = ", ".join(f"{s['name']} at {s['state']['alt_m'] / 1000:.0f} km" for s in steps[-10:])
+            self.planner.revise(f"flight ended '{why}' after reaching plan step {f.get('at', 0) + 1}. Last actions: {flown}. "
+                                f"At the end height {last['alt_m'] / 1000:.0f} km, climb {last['vspeed']:.0f}, level speed "
+                                f"{predict.level_speed(last):.0f}, peak {last['ap_km']:.0f} km, low side {last['pe_km']:.0f} km, "
+                                f"fuel {last['fuel_kg']:.0f} kg.")
 
     # ---- where the next flight starts -----------------------------------------------------
     def plan_next(self, obs):
@@ -767,6 +855,9 @@ class Pilot(Crew):
             return policy("coast", 0.2)
         if self.flight is None:
             if obs["event"] == "start":
+                if not self.planner.tried:                  # the simulator waits while System 2 plans
+                    self.pad = obs
+                    self.planner.first(f"on the pad, {json.dumps({k: round(v, 1) for k, v in readings(obs).items()})}")
                 self.new_flight(obs, "pad")
                 return self.fly(obs)
             return policy("coast", 0.2)

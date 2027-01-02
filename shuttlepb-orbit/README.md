@@ -7,6 +7,22 @@ periapsis of at least 200 km with engines off, within 6 hours of wall-clock time
 
 **One run, two parts** (`both parts` in the trigger file): from the pad to one orbit (`crew/pilot.py`), then, on success, from that same orbit to an orbit of the Moon (`crew/depart.py`). Both share 5.5 hours, the simulator and the OSG data folder, which starts empty.
 
+## The flight plan (`crew/planning.py`), in both parts and for any goal
+1. Before the first flight System 2 (Granite) asks OSG Multi what it wants to know (GraphRAG over manuals, documents
+   and lessons), reads the flight manual and writes a plan: steps, each an action and the instrument reading that ends it.
+2. OSG Compute rehearses the plan before it is flown and Granite gets the result, up to three drafts. Part 1: the
+   whole flight from the pad, as a chain of forecasts. Part 2: the first burn, searched with the burn that follows it.
+   The best draft is kept in OSG Multi (`flight_plan`, and a graph record).
+3. System 1 reads the current step with every decision; the step's action is marked PLAN among the options. It still
+   chooses for itself.
+4. After a failed flight Granite revises the plan and the revision is rehearsed. One that rehearses worse replaces the
+   plan only after three failed flights.
+
+Forecasts: Part 1 one minute ahead for each action compared; Part 2 where coasting leads at every decision. Granite
+reads the manual and excerpts it asked for, not all of the simulator manual. `planning.py` names no body or manoeuvre;
+the forecast model (`predict.py`: Earth's spin and air, the Cape) and Part 2's burns (a craft going to its target's
+orbit) are still specific.
+
 ## Training mode: the crew learns to fly (`crew/pilot.py`)
 
 `run.ps1` starts this mode. The ship is reset until one flight from the pad reaches the orbit or time runs out.

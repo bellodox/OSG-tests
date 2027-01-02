@@ -99,6 +99,13 @@ class Memory:
         self.store, self.run = Store(lines, record), run
         self.inbox, self.inbox_lock = {}, threading.Lock()
 
+    @classmethod
+    def over(cls, store, run):
+        """The same memory over a bridge that is already open."""
+        memory = cls.__new__(cls)
+        memory.store, memory.run, memory.inbox, memory.inbox_lock = store, run, {}, threading.Lock()
+        return memory
+
     def ask(self, obj):
         return self.store.ask(obj)
 
@@ -160,13 +167,13 @@ class Memory:
             self.graph(new)
         return {k: r["value"] for k, r in self.ask({"op": "rules"})["rules"].items()}
 
-    def seed(self, R):
+    def seed(self, R, goal=None):
         """Instructions, actions, vehicle facts and every document, as linked records of the graph."""
         actions = {"coast": {"means": "keep flying without engine"}, **R["kinds"]}
         nodes = [{"id": f"agent:action:{k}", "task": f"action {k}", "decision": json.dumps(x)[:900], "outcome": "",
                   "tags": [k, "action"]} for k, x in actions.items()]
         goals = json.loads((HERE / "goals.json").read_text(encoding="utf-8"))
-        goal = os.environ.get("ORBIT_GOAL") or "moon-orbit"
+        goal = goal or os.environ.get("ORBIT_GOAL") or "moon-orbit"
         others = {mark: name for name, g in goals.items() if name != goal for mark in g.get("stated_in", [])}
         words = {k: k for k in actions} | {"capture": "braking", "insertion": "braking", "translunar": "departure"}
 

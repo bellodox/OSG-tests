@@ -16,6 +16,7 @@ from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 
 import moon
+import planning
 
 
 # ---- placing the ship at the start of a flight (the task, not the crew's flying) ----
@@ -148,6 +149,17 @@ def main():
         sim.read()
         look()
 
+    def plan_step():
+        """The plan's step now: the first burn of it that has not been flown. (number, step) or None."""
+        steps, at = planner.steps, 0
+        for burn in flight["burns"]:
+            at = next((j + 1 for j in range(at, len(steps)) if steps[j]["action"] == burn["kind"]), at)
+        return next(((j, s) for j, s in enumerate(steps) if j >= at and s["action"] != "coast"), None)
+
+    def plan_line():
+        at = plan_step()
+        return f" {planning.said(at[1], at[0] + 1, len(planner.steps))}" if at else ""
+
     def ask_commander(kind, why, facts, best):
         """System 1 asks over the radio; System 2 thinks on its own thread, the simulator held; System 1 goes on
         rehearsing meanwhile."""
@@ -168,7 +180,7 @@ def main():
                 k = KINDS[wanted]
                 found = memory.graphrag(f"{wanted} burn. {call['plain']}", 700)
                 question = (f"System 1 {call['plain']}. Choose the {wanted} burn: {k['means']}; x from {k['low'][0]:g} "
-                            f"to {k['high'][0]:g}, dv from {k['low'][1]:g} to {k['high'][1]:g}. "
+                            f"to {k['high'][0]:g}, dv from {k['low'][1]:g} to {k['high'][1]:g}.{plan_line()} "
                             + (f"System 0 reported: {'; '.join(told)}. " if told else "")
                             + (f"System 1 {'; '.join(checked)}. " if checked else "")
                             + f"OSG memory: {json.dumps(found)[:900]}")
@@ -264,11 +276,14 @@ def main():
         if said:
             flight["report"] = f" System 0 last reported that it {said[-1]['plain']}."
         memory.hear("system1", "ack")
-        criteria = {o: ("keep flying without engine" if o == "coast" else f"rehearse and fly a {o} burn") +
+        at = plan_step()
+        planned = at and (at[1]["action"] if at[1]["action"] in options else "coast")   # coast until it can be made
+        criteria = {o: ("PLAN: " if o == planned else "") +
+                    ("keep flying without engine" if o == "coast" else f"rehearse and fly a {o} burn") +
                     (f"; in similar states gained {value[o]:.1f} over {len(past[o])}" if o in value
                      else "; never tried in a state like this") for o in options}
         note = lesson(memory.graphrag("lesson: Moon crossing. " + state_text(f), 500))
-        _, q = mind.pick(state_text(f) + note + flight["report"] + " What now?", criteria, len(options))
+        _, q = mind.pick(state_text(f) + note + flight["report"] + plan_line() + " What now?", criteria, len(options))
         choice = max(options, key=lambda o: value.get(o, 0.0 if learned else R["untried_value"]) + mind.last.get(o, 0))
         say({"system1": choice, "state": state_text(f), "values": {o: round(value[o], 2) for o in value}})
         return {"choice": choice, "q": q, "sit": sit_of(f), "score": score(f)}
@@ -553,6 +568,23 @@ def main():
             preparing[0] = None
             enough.clear()
 
+    # ---- the plan: written by System 2, rehearsed with OSG Compute, read by System 1 ----
+    def rehearse_plan(steps, budget_s=180.0):
+        """The plan's first burn that can be made from here, searched in OSG Compute with the burn that has to follow
+        it. What is found is kept in OSG, and System 1's search starts from it."""
+        obs = sim.obs
+        facts = facts_of(obs)
+        for j, s in enumerate(steps):
+            k = KINDS.get(s["action"])
+            if k and all(low <= facts[x] <= high for x, (low, high) in k["when"].items()):
+                made = plan(s["action"], moon.state_of(obs), obs["t"], obs["fuel_kg"], ahead=True,
+                            stop=time.time() + budget_s)
+                if not made:
+                    return {"score": 0.0, "text": f"step {j + 1}: no {s['action']} burn that works was found"}
+                return {"score": 1.0, "text": f"step {j + 1}: {s['action']} {made['direction']} {k['x']} "
+                        f"{made[k['x']]:.1f} dv {made['dv']:.0f} gives: {made['rehearsed']}"}
+        return {"score": 0.0, "text": "no step names a burn that can be made from here"}
+
     # ---- flying: one simulator, one flight after another ----
     flight = {"attempt": None, "phase": "start", "burns": [], "man": None, "checked": 0.0, "until": 0.0,
               "fixes": 0, "left_at": 0.0, "decision": None, "chosen": [], "began": (time.time(), None), "rehearsed": 0, "held": 0.0, "last": None,
@@ -610,6 +642,9 @@ def main():
                 "pe_km": obs.get("tgt_pe_km"), "ap_km": obs.get("tgt_ap_km"), "run": a.run}
         memory.note("pilot", "crossing2", json.dumps(done), outcome)
         say({"flight": done})
+        if not ok and not cut:
+            clock(False)                                     # the simulator is held while System 2 revises the plan
+            planner.revise(f"{why}. Burns: {burns or 'none flown'}. At the end: {state_text(facts_of(obs))}")
         with open(out / "keep_attempts.txt", "a") as f:     # keep this flight's replay
             f.write(f"{flight['attempt']}\n")
         flight["phase"] = "start"
@@ -649,6 +684,11 @@ def main():
     def decide(obs):
         """The ship is free: System 0 checks the ends of a flight, System 1 chooses what to do."""
         settle()
+        if not planner.tried:                              # before the first burn: read, plan, rehearse
+            clock(False)
+            planner.first(state_text(facts_of(sim.obs)))
+            clock(True)
+            return None
         seen = {**obs, "days_gone": (obs["t"] - flight["left_at"]) / 86400 if flight["left_at"] else 0}
         for end in R["ends"]:                                       # how a flight can end in failure, as OSG holds it
             if all(low <= seen[x] <= high for x, (low, high) in end["when"].items()):
@@ -681,6 +721,13 @@ def main():
         obs = sim.obs
         preparing[0] = helper.submit(prepare, facts_of(obs), moon.state_of(obs), obs["t"], obs["fuel_kg"], span)
         return None
+
+    name = os.environ.get("ORBIT_GOAL") or "moon-orbit"
+    planner = planning.Planner(a.llm, memory, record, log, name,
+                               json.loads((Path(__file__).parent / "goals.json").read_text(encoding="utf-8"))[name]["text"],
+                               {"coast": "keep flying without engine", **{k: v["means"] for k, v in KINDS.items()}},
+                               ("tgt_dist_km", "tgt_speed", "pass_km", "capture_m_s", "alt_km", "ecc", "fuel_kg"),
+                               rehearse_plan)
 
     path = os.environ.get("ORBIT_REACHED")             # where the ascent ended: r, v and fuel
     orbit_from, moved_in = json.loads(Path(path).read_text()) if path else None, [False]
