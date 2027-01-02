@@ -87,7 +87,7 @@ def observe():
 
 
 def fly(seconds, **k):
-    (io / "cmd.txt").write_text(depart.command(seen, seconds, **k))
+    (io / "cmd.txt").write_text(depart.command(seen, seconds, live=0, **k))
     return observe()
 
 

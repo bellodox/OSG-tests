@@ -40,11 +40,11 @@ def restore_line(obs, ahead, start=None):
                                      start["fuel_kg"]))
 
 
-def command(seq, seconds, main=0, mode=3, warp=1, hover=0, rcs=(0, 0, 0)):
+def command(seq, seconds, main=0, mode=3, warp=1, hover=0, rcs=(0, 0, 0), live=2):
     # seq, pitch x2, ramp, heading, main, hover, max s, until alt/ap/pe, max pressure, min climb, autopilot, bank,
     # RCS x3, until apoapsis time, live, time acceleration
     return (f"{seq} 0 0 1 90 {main} {hover} {max(0.01, seconds):.3f} 0 0 0 0 -100000 {mode} 0 "
-            f"{rcs[0]} {rcs[1]} {rcs[2]} 0 0 {warp}")
+            f"{rcs[0]} {rcs[1]} {rcs[2]} 0 {live} {warp}")
 
 
 def outside(value, limits):

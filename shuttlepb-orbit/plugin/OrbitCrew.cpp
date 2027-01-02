@@ -370,6 +370,10 @@ private:
       Sleep(20);   // the reader may hold the old file for a moment
     lastReason.clear();
     event = nullptr;
+    if (cmd.live > 1) {      // live = 2: a timed command. Its time is up: engines off, real time, autopilot kept.
+      cmd.main = cmd.hover = cmd.rcsF = cmd.rcsU = cmd.rcsR = 0;
+      cmd.warp = 1;
+    }
     if (cmd.live > 0) { awaiting = true; return; }
     const ULONGLONG t0 = GetTickCount64();
     int polls = 0;
