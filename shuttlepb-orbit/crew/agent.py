@@ -7,6 +7,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -128,7 +129,7 @@ class System2:
     def __init__(self, llm, memory, compute, record, log, rules, fly, say):
         self.llm, self.memory, self.compute, self.record, self.log = llm, memory, compute, record, log
         self.fly, self.say, self.obs, self.calls = fly, say, None, 0
-        self.tools = tools()
+        self.tools, self.quit = tools(), threading.Event()
         self.system = rules["commander"] + "\nOSG Compute tools (osg_schema gives a tool's arguments, osg_call runs it):\n" + \
             "\n".join(f"{n}: {t.get('description', '')[:120]}" for n, t in compute.tools.items())
 
@@ -180,7 +181,7 @@ class System2:
             self.record("system2", "granite", "commander", {"messages": messages[1:]}, reply,
                              round(time.time() - began, 1))
             calls_made = reply.get("tool_calls") or []
-            if not calls_made:
+            if not calls_made or self.quit.is_set():
                 return None
             messages.append(reply)
             for c in calls_made:

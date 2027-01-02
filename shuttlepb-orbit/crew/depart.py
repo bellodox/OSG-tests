@@ -12,7 +12,7 @@ System 1 asks. System 0 (here and in the plugin) waits, turns the ship and burns
 each leaves a lesson, its burns and its path in OSG Multi. The rules (goal, vehicle, kinds, moves, limits) are read
 from OSG."""
 import argparse, json, math, time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 
 import moon
@@ -91,6 +91,7 @@ def main():
     together = LIMIT["together"]
     compute = Computers(Path(a.compute), data / "compute" / "shared.sqlite", together, record)
     pool = ThreadPoolExecutor(together)
+    thinker = ThreadPoolExecutor(1)                     # System 2 thinks beside System 1
     mind = System1(data, out, record, log, LIMIT["train_after"])
     sim = Simulator(a.io)
     stats = {"flights": 0, "departure": 0, "correction": 0, "braking": 0, "trim": 0, "orbits": 0, "in_a_row": 0,
@@ -131,14 +132,21 @@ def main():
         sim.read()
 
     def ask_commander(kind, why, read):
+        """System 2 thinks on its own thread, the simulator held; System 1 goes on rehearsing meanwhile."""
         k = KINDS[kind]
         hold()
-        began = time.time()
-        answer = commander.command(
-            f"{why} Choose the {kind} burn: {k['means']}; x from {k['low'][0]:g} to {k['high'][0]:g}, dv from "
-            f"{k['low'][1]:g} to {k['high'][1]:g}. System 1 read this in OSG memory: {json.dumps(read)[:900]}", sim.obs)
-        held_s[0] += time.time() - began
-        return limited(kind, answer) if answer and answer[0] in moon.MODES else None
+        question, obs = (f"{why} Choose the {kind} burn: {k['means']}; x from {k['low'][0]:g} to {k['high'][0]:g}, dv "
+                         f"from {k['low'][1]:g} to {k['high'][1]:g}. System 1 read this in OSG memory: "
+                         f"{json.dumps(read)[:900]}"), sim.obs
+        commander.quit.clear()
+
+        def think():
+            began = time.time()
+            answer = commander.command(question, obs)
+            took = time.time() - began
+            held_s[0] += took
+            return (limited(kind, answer) if answer and answer[0] in moon.MODES else None), took
+        return thinker.submit(think)
 
     def situation(kind, state, fuel):
         """What a burn is chosen in, as OSG Compute gives it: used to find similar cases in OSG Multi."""
@@ -319,32 +327,36 @@ def main():
         known += [(c["direction"], c["x"], c["dv"]) for c in near if c["score"] < 1e6]
         known = list({spot(v): limited(kind, v) for v in known if spot(v) not in failed}.values())[:3 * together]
         read = memory.graphrag(f"{kind} burn. {seen}", 700)
-        while not done and time.time() < stop:
+        pending = None                  # (System 2's thought, then the slot its answer fills)
+        while not done and (pending or time.time() < stop):
             if count >= LIMIT[kind]:
                 break
             batch, known = [(v, "memory", "", "", None) for v in known[:together]], known[together:]
-            if not batch and not ahead and (best is None or dry >= LIMIT["stuck"]):
+            if pending and pending[0].done():
+                thought, *slot = pending
+                (v, took), pending = thought.result(), None
+                stop += took                                # no simulator time passed
+                if v:
+                    batch.insert(0, (v, *slot))
+            if not batch and not pending and not ahead and (best is None or dry >= LIMIT["stuck"]):
                 why_now = why or ("Nothing in memory to start from." if best is None else
                                   f"{LIMIT['stuck']} rehearsals brought no gain. Best: {best[3]} with {best[1]}.")
-                was = held_s[0]
-                v, dry = ask_commander(kind, why_now, read), 0
-                stop += held_s[0] - was                     # no simulator time passed
-                batch = [(v, "granite", "", "", None)] if v else []
+                pending, dry = (ask_commander(kind, why_now, read), "granite", "", "", None), 0
             if not batch and best is not None:
-                may_ask = dry >= LIMIT["ask_after"] and not asked and not ahead
+                may_ask = dry >= LIMIT["ask_after"] and not asked and not ahead and not pending
                 batch = proposals(kind, best[1], last, tried, repeat, scale, may_ask, best[3], seen)
-                for i, (v, who, change, size, q) in enumerate(batch):
-                    if v is None:                                   # System 1 escalates
-                        asked = True
-                        was = held_s[0]
-                        v = ask_commander(kind, f"System 1 escalates. Best: {best[3]} with {best[1]}.", read)
-                        stop += held_s[0] - was
-                        batch[i] = (v, who, change, size, q)
+                for _, *slot in [b for b in batch if b[0] is None]:      # System 1 escalates
+                    asked = True
+                    why_now = f"System 1 escalates. Best: {best[3]} with {best[1]}."
+                    pending = (ask_commander(kind, why_now, read), *slot)
                 batch = [b for b in batch if b[0] is not None]
             if not batch:
                 batch = spread(kind, tried, seen)
             if not batch:
-                break
+                if not pending:
+                    break
+                wait([pending[0]])                          # nothing left to try beside it
+                continue
             results = list(pool.map(lambda b: run(b[0]), batch))
             good, new = {}, len(cases)                     # question put to System 1 -> what its picks gave
             for (v, who, change, size, q), res in zip(batch, results):
@@ -381,6 +393,9 @@ def main():
             for question, picks in good.values():
                 mind.learned(question, picks)
             mind.train()                                    # System 1 learns while the crew goes on
+        if pending:                     # the search is over: System 2 stops at its next step, then the ship is ours
+            commander.quit.set()
+            pending[0].result()
         memory.note("pilot", "rehearsals", json.dumps({"burn": kind, "reached": done, "ahead": ahead, "count": count,
                     **({"direction": best[1][0], "x": best[1][1], "dv": best[1][2], "rehearsed": best[3]} if best else {}),
                     "helped": counts, "run": a.run, "seconds": round(time.time() - began, 1)}),
