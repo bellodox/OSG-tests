@@ -1,0 +1,25 @@
+{
+ "flights": 0,
+ "departure": 1,
+ "correction": 0,
+ "braking": 0,
+ "trim": 0,
+ "orbits": 0,
+ "in_a_row": 0,
+ "best_in_a_row": 0,
+ "rehearsals": 100,
+ "memory": 40,
+ "granite": 0,
+ "laya": 55,
+ "reflex": 5,
+ "trainings": 1,
+ "flight_times": [],
+ "learned_only": false,
+ "memory_at_start": {
+  "flown_burns": 19,
+  "case_records": 0
+ },
+ "granite_calls": 1,
+ "mastered": false,
+ "osg_notes_total": 5145
+}

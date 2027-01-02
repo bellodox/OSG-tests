@@ -1,0 +1,111 @@
+{"system1": "coast", "state": "Moon 373489 km away, ship at 8827 m/s relative to it; coasting passes 356445 km from it in 45.5 h, braking there needs 6667 m/s. Altitude 250 km, Earth orbit 250 by 250 km, ecc 0.00, fuel 500 kg.", "values": {}}
+{"rehearsal": "departure", "direction": "prograde", "lead": 140.96, "dv": 3336.4, "by": "memory", "change": "", "size": "", "result": "passes 17060 km from the Moon's surface", "better": 1}
+{"rehearsal": "departure", "direction": "prograde", "lead": 140.96, "dv": 3342.4, "by": "memory", "change": "", "size": "", "result": "passes 17560 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 140.72, "dv": 3332.8, "by": "memory", "change": "", "size": "", "result": "passes 15366 km from the Moon's surface", "better": 1}
+{"rehearsal": "departure", "direction": "prograde", "lead": 140.24, "dv": 3326.8, "by": "memory", "change": "", "size": "", "result": "passes 12087 km from the Moon's surface", "better": 1}
+{"rehearsal": "departure", "direction": "prograde", "lead": 140.24, "dv": 3331.6, "by": "memory", "change": "", "size": "", "result": "passes 12465 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 141.2, "dv": 3326.8, "by": "memory", "change": "", "size": "", "result": "passes 17682 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 141.2, "dv": 3322.0, "by": "memory", "change": "", "size": "", "result": "passes 17306 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 140.96, "dv": 3316.0, "by": "memory", "change": "", "size": "", "result": "passes 15456 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 139.52, "dv": 3313.6, "by": "memory", "change": "", "size": "", "result": "passes 6906 km from the Moon's surface", "better": 1}
+{"rehearsal": "departure", "direction": "prograde", "lead": 139.75, "dv": 3403.75, "by": "memory", "change": "", "size": "", "result": "passes 15963 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 139.625, "dv": 3377.5, "by": "memory", "change": "", "size": "", "result": "passes 12783 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 139.125, "dv": 3212.5, "by": "memory", "change": "", "size": "", "result": "passes 2210 km from the Moon's surface", "better": 1}
+{"rehearsal": "departure", "direction": "prograde", "lead": 139.5, "dv": 3376.875, "by": "memory", "change": "", "size": "", "result": "passes 11987 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 138.688, "dv": 3377.5, "by": "memory", "change": "", "size": "", "result": "passes 7225 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 138.875, "dv": 3375.625, "by": "memory", "change": "", "size": "", "result": "passes 8169 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 138.0, "dv": 3359.375, "by": "memory", "change": "", "size": "", "result": "passes 1586 km from the Moon's surface", "better": 1}
+{"rehearsal": "departure", "direction": "prograde", "lead": 139.0, "dv": 3369.375, "by": "memory", "change": "", "size": "", "result": "passes 8354 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 139.188, "dv": 3375.0, "by": "memory", "change": "", "size": "", "result": "passes 9966 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 137.04, "dv": 3359.375, "by": "laya", "change": "earlier or less x", "size": "small", "result": "passes -691 km from the Moon's surface", "better": 1}
+{"rehearsal": "departure", "direction": "prograde", "lead": 137.04, "dv": 3354.575, "by": "laya", "change": "less x and softer", "size": "small", "result": "passes -346 km from the Moon's surface", "better": 1}
+{"rehearsal": "departure", "direction": "against_moon", "lead": 138.0, "dv": 3359.375, "by": "laya", "change": "point against_moon", "size": "same", "result": "passes 361734 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 136.08, "dv": 3349.775, "by": "reflex", "change": "less x and softer", "size": "small", "result": "passes 5625 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "against_moon", "lead": 137.04, "dv": 3354.575, "by": "laya", "change": "point against_moon", "size": "same", "result": "passes 361725 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 136.08, "dv": 3354.575, "by": "laya", "change": "earlier or less x", "size": "small", "result": "passes 5267 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "retrograde", "lead": 137.04, "dv": 3354.575, "by": "laya", "change": "point retrograde", "size": "same", "result": "passes 361719 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 136.8, "dv": 3354.575, "by": "laya", "change": "earlier or less x", "size": "tiny", "result": "passes 1021 km from the Moon's surface", "better": 1}
+{"rehearsal": "departure", "direction": "prograde", "lead": 138.0, "dv": 3354.575, "by": "laya", "change": "later or more x", "size": "small", "result": "passes 1190 km from the Moon's surface", "better": 0}
+{"system1": "departure", "state": "Moon 372949 km away, ship at 8823 m/s relative to it; coasting passes 356446 km from it in 39.5 h, braking there needs 6667 m/s. Altitude 250 km, Earth orbit 250 by 250 km, ecc 0.00, fuel 500 kg.", "values": {"coast": 0.0}}
+{"rehearsal": "departure", "direction": "prograde", "lead": 140.96, "dv": 3336.4, "by": "memory", "change": "", "size": "", "result": "passes 11693 km from the Moon's surface", "better": 1}
+{"rehearsal": "departure", "direction": "prograde", "lead": 140.96, "dv": 3342.4, "by": "memory", "change": "", "size": "", "result": "passes 12185 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 140.72, "dv": 3332.8, "by": "memory", "change": "", "size": "", "result": "passes 9998 km from the Moon's surface", "better": 1}
+{"rehearsal": "departure", "direction": "prograde", "lead": 140.24, "dv": 3326.8, "by": "memory", "change": "", "size": "", "result": "passes 6720 km from the Moon's surface", "better": 1}
+{"rehearsal": "departure", "direction": "prograde", "lead": 140.24, "dv": 3331.6, "by": "memory", "change": "", "size": "", "result": "passes 7090 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 141.2, "dv": 3326.8, "by": "memory", "change": "", "size": "", "result": "passes 12333 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 141.2, "dv": 3322.0, "by": "memory", "change": "", "size": "", "result": "passes 11963 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 140.96, "dv": 3316.0, "by": "memory", "change": "", "size": "", "result": "passes 10118 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 139.52, "dv": 3313.6, "by": "memory", "change": "", "size": "", "result": "passes 1584 km from the Moon's surface", "better": 1}
+{"rehearsal": "departure", "direction": "prograde", "lead": 139.75, "dv": 3403.75, "by": "memory", "change": "", "size": "", "result": "passes 10506 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 139.625, "dv": 3377.5, "by": "memory", "change": "", "size": "", "result": "passes 7344 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 139.125, "dv": 3212.5, "by": "memory", "change": "", "size": "", "result": "passes -1700 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 139.5, "dv": 3376.875, "by": "memory", "change": "", "size": "", "result": "passes 6546 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 138.688, "dv": 3377.5, "by": "memory", "change": "", "size": "", "result": "passes 1788 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 138.875, "dv": 3375.625, "by": "memory", "change": "", "size": "", "result": "passes 2729 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 138.0, "dv": 3359.375, "by": "memory", "change": "", "size": "", "result": "passes -913 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 139.0, "dv": 3369.375, "by": "memory", "change": "", "size": "", "result": "passes 2922 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 139.188, "dv": 3375.0, "by": "memory", "change": "", "size": "", "result": "passes 4525 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 139.52, "dv": 3313.6, "by": "memory", "change": "", "size": "", "result": "passes 6853 km from the Moon's surface", "better": 1}
+{"rehearsal": "departure", "direction": "against_moon", "lead": 139.52, "dv": 3313.6, "by": "laya", "change": "point against_moon", "size": "same", "result": "passes 361711 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "retrograde", "lead": 139.52, "dv": 3313.6, "by": "laya", "change": "point retrograde", "size": "same", "result": "passes 361707 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 140.48, "dv": 3313.6, "by": "laya", "change": "later or more x", "size": "small", "result": "passes 12438 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 138.56, "dv": 3308.8, "by": "laya", "change": "less x and softer", "size": "small", "result": "passes 981 km from the Moon's surface", "better": 1}
+{"rehearsal": "departure", "direction": "prograde", "lead": 123.52, "dv": 3313.6, "by": "laya", "change": "earlier or less x", "size": "large", "result": "passes 84168 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 140.48, "dv": 3308.8, "by": "laya", "change": "more x and softer", "size": "small", "result": "passes 12095 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 137.6, "dv": 3304.0, "by": "reflex", "change": "less x and softer", "size": "small", "result": "passes -201 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "against_moon", "lead": 138.56, "dv": 3308.8, "by": "laya", "change": "point against_moon", "size": "same", "result": "passes 361702 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 137.6, "dv": 3308.8, "by": "laya", "change": "earlier or less x", "size": "small", "result": "passes -446 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 122.56, "dv": 3228.8, "by": "laya", "change": "less x and softer", "size": "large", "result": "passes 86621 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 122.56, "dv": 3308.8, "by": "laya", "change": "earlier or less x", "size": "large", "result": "passes 90255 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "retrograde", "lead": 138.56, "dv": 3308.8, "by": "laya", "change": "point retrograde", "size": "same", "result": "passes 361698 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 74.56, "dv": 2988.8, "by": "laya", "change": "less x and softer", "size": "huge", "result": "passes 348667 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 74.56, "dv": 3308.8, "by": "laya", "change": "earlier or less x", "size": "huge", "result": "passes 343292 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 139.52, "dv": 3304.0, "by": "laya", "change": "more x and softer", "size": "small", "result": "passes 6199 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 134.56, "dv": 3288.8, "by": "laya", "change": "less x and softer", "size": "medium", "result": "passes 18138 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 134.56, "dv": 3308.8, "by": "laya", "change": "earlier or less x", "size": "medium", "result": "passes 17300 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 138.8, "dv": 3307.6, "by": "laya", "change": "more x and softer", "size": "tiny", "result": "passes 2273 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 138.32, "dv": 3307.6, "by": "laya", "change": "less x and softer", "size": "tiny", "result": "passes -418 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 138.32, "dv": 3308.8, "by": "laya", "change": "earlier or less x", "size": "tiny", "result": "passes -347 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 154.56, "dv": 3228.8, "by": "laya", "change": "more x and softer", "size": "large", "result": "passes 84481 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 139.52, "dv": 3308.8, "by": "laya", "change": "later or more x", "size": "small", "result": "passes 6520 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 138.8, "dv": 3310.0, "by": "laya", "change": "more x and harder", "size": "tiny", "result": "passes 2430 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 202.56, "dv": 2988.8, "by": "laya", "change": "more x and softer", "size": "huge", "result": "passes 262961 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 154.56, "dv": 3308.8, "by": "laya", "change": "later or more x", "size": "large", "result": "passes 90799 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 154.56, "dv": 3388.8, "by": "laya", "change": "more x and harder", "size": "large", "result": "passes 98790 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 142.56, "dv": 3288.8, "by": "laya", "change": "more x and softer", "size": "medium", "result": "passes 22723 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 202.56, "dv": 3628.8, "by": "laya", "change": "more x and harder", "size": "huge", "result": "passes 325878 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 202.56, "dv": 3308.8, "by": "laya", "change": "later or more x", "size": "huge", "result": "passes 300860 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 122.56, "dv": 3388.8, "by": "laya", "change": "less x and harder", "size": "large", "result": "passes 85915 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 142.56, "dv": 3328.8, "by": "laya", "change": "more x and harder", "size": "medium", "result": "passes 25677 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 142.56, "dv": 3308.8, "by": "laya", "change": "later or more x", "size": "medium", "result": "passes 24109 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 138.32, "dv": 3310.0, "by": "laya", "change": "less x and harder", "size": "tiny", "result": "passes -275 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 74.56, "dv": 3628.8, "by": "laya", "change": "less x and harder", "size": "huge", "result": "passes 329549 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 138.8, "dv": 3308.8, "by": "laya", "change": "later or more x", "size": "tiny", "result": "passes 2351 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 138.56, "dv": 3310.0, "by": "laya", "change": "harder", "size": "tiny", "result": "passes 1058 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 134.56, "dv": 3328.8, "by": "laya", "change": "less x and harder", "size": "medium", "result": "passes 16175 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 138.56, "dv": 3313.6, "by": "laya", "change": "harder", "size": "small", "result": "passes 1294 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 138.56, "dv": 3228.8, "by": "laya", "change": "softer", "size": "large", "result": "passes -1149 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 137.6, "dv": 3313.6, "by": "laya", "change": "less x and harder", "size": "small", "result": "passes -699 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 138.56, "dv": 3628.8, "by": "laya", "change": "harder", "size": "huge", "result": "passes 30754 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 138.56, "dv": 3388.8, "by": "laya", "change": "harder", "size": "large", "result": "passes 7437 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 138.56, "dv": 3307.6, "by": "laya", "change": "softer", "size": "tiny", "result": "passes 905 km from the Moon's surface", "better": 1}
+{"rehearsal": "departure", "direction": "normal", "lead": 138.56, "dv": 3308.8, "by": "laya", "change": "point normal", "size": "same", "result": "passes 356317 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 138.56, "dv": 3306.4, "by": "reflex", "change": "softer", "size": "tiny", "result": "passes 830 km from the Moon's surface", "better": 1}
+{"rehearsal": "departure", "direction": "against_moon", "result": "not computed within OSG Compute's time limit", "by": "laya"}
+{"rehearsal": "departure", "direction": "prograde", "lead": 137.6, "dv": 3302.8, "by": "laya", "change": "less x and softer", "size": "small", "result": "passes -142 km from the Moon's surface", "better": 0}
+{"granite_tool": "memory_graph", "turn": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 138.56, "dv": 3305.2, "by": "reflex", "change": "softer", "size": "tiny", "result": "passes 755 km from the Moon's surface", "better": 1}
+{"rehearsal": "departure", "direction": "against_moon", "result": "not computed within OSG Compute's time limit", "by": "laya"}
+{"rehearsal": "departure", "direction": "prograde", "lead": 137.6, "dv": 3301.6, "by": "laya", "change": "less x and softer", "size": "small", "result": "passes -83 km from the Moon's surface", "better": 0}
+{"granite_tool": "osg_schema", "turn": 1}
+{"rehearsal": "braking", "direction": "against_moon", "lead_s": 184.6, "dv": 1618.5, "by": "memory", "change": "", "size": "", "result": "orbit 163 by 923 km", "better": 1}
+{"rehearsal": "braking", "direction": "against_moon", "lead_s": 152.2, "dv": 1573.5, "by": "memory", "change": "", "size": "", "result": "orbit 381 by 959 km", "better": 0}
+{"rehearsal": "braking", "direction": "against_moon", "lead_s": 145.0, "dv": 1543.5, "by": "memory", "change": "", "size": "", "result": "orbit 480 by 1064 km", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 138.56, "dv": 3304.0, "by": "reflex", "change": "softer", "size": "tiny", "result": "passes 682 km from the Moon's surface", "better": 1}
+{"rehearsal": "departure", "direction": "against_moon", "lead": 138.56, "dv": 3305.2, "by": "laya", "change": "point against_moon", "size": "same", "result": "passes 361700 km from the Moon's surface", "better": 0}
+{"rehearsal": "departure", "direction": "prograde", "lead": 137.6, "dv": 3300.4, "by": "laya", "change": "less x and softer", "size": "small", "result": "passes -25 km from the Moon's surface", "better": 0}
+{"departure": {"kind": "departure", "direction": "prograde", "lead": 138.56, "dv": 3304.0, "start_t": 27479.0729, "rehearsed": "passes 682 km from the Moon's surface", "ok": true, "result": "passes 692 km from the Moon's surface", "run": "run-53235481701", "miss_km": 691.6, "pass_in_h": 37.52}}
+{"system1": "correction", "state": "Moon 370652 km away, ship at 11825 m/s relative to it; coasting passes 692 km from it in 37.5 h, braking there needs 1527 m/s. Altitude 268 km, Earth orbit 253 by 930098864 km, ecc 1.03, fuel 436 kg.", "values": {"departure": 5.55, "coast": 0.0}}
+{"no_burn_found": "correction"}
+{"flight": {"orbit": false, "why": "the run ended during the flight", "took": {"crew_s": 657, "ship_h": 7.66, "system2_s": 183, "rehearsals": 100, "fastest_before_s": null}, "burns": [["departure", true]], "in_a_row": 0, "pe_km": 272681.6, "ap_km": 0.0, "run": "run-53235481701"}}
+{"flights": 0, "departure": 1, "correction": 0, "braking": 0, "trim": 0, "orbits": 0, "in_a_row": 0, "best_in_a_row": 0, "rehearsals": 100, "memory": 40, "granite": 0, "laya": 55, "reflex": 5, "trainings": 1, "flight_times": [], "learned_only": false, "memory_at_start": {"flown_burns": 19, "case_records": 0}, "granite_calls": 1, "mastered": false, "osg_notes_total": 5145}
