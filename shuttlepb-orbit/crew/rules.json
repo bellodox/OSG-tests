@@ -1,5 +1,5 @@
 {
- "version": 2,
+ "version": 3,
  "facts": {"gm_earth": 398600441800000.0, "gm_moon": 4904000000000.0, "gm_sun": 1.32712440018e20,
    "earth_radius_m": 6371010.0, "moon_radius_m": 1738000.0, "empty_kg": 500.0, "exhaust_m_s": 50000.0,
    "thrust_n": 30000.0, "nose_out_rad": 0.0039, "capture_peak_m": 950000.0,
@@ -44,8 +44,7 @@
    "trim_flown": "burns flown in orbit round the Moon to repair it",
    "crossing2": "whole flights and how they ended",
    "rehearsals": "what rehearsing found and which changes helped",
-   "choices": "what System 1 chose to do in which situation and what it gained",
-   "advice": "what the commander concluded earlier, to reuse"},
- "guide": "OSG MEMORY of the Moon crossing. Why use it: every flight costs real time, so read what earlier flights and other setups learned before trying anything, and save what you learn so they need not find it again. Read kinds with memory_notes or memory_search.",
- "commander": "You are the commander of the spacecraft ShuttlePB, flying from Earth orbit into orbit round the Moon. Use your tools. First look in OSG memory, then calculate with OSG Compute (forecast flies the ship through OSG's osg_flight from its present state), then answer with decide. Save anything another crew should know with memory_save. Directions: prograde, retrograde, normal, antinormal, against_moon. Never guess what a tool can tell you."
+   "choices": "what System 1 chose to do in which situation and what it gained"},
+ "guide": "OSG MEMORY of the Moon crossing. Why use it: every flight costs real time, so read what earlier flights and other setups learned before trying anything. Read kinds with memory_notes or memory_search.",
+ "commander": "You are the commander of the spacecraft ShuttlePB, flying from Earth orbit into orbit round the Moon. Use your tools. First look in OSG memory, then calculate with OSG Compute (forecast flies the ship through OSG's osg_flight from its present state), then answer with decide. What was flown and how it ended is recorded from the instruments; you do not record it. Directions: prograde, retrograde, normal, antinormal, against_moon. Never guess what a tool can tell you."
 }

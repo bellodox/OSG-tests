@@ -108,7 +108,6 @@ def tools(memory_kinds):
     _tool("memory_notes", "Latest OSG memory records of one kind: " + "; ".join(f"{k} = {v}" for k, v in memory_kinds.items()),
           {"kind": TEXT, "n": NUMBER}, ("kind",)),
     _tool("memory_search", "Records of one kind that match words.", {"kind": TEXT, "words": TEXT}, ("kind", "words")),
-    _tool("memory_save", "Keep a finding in OSG memory for later flights and other crews.", {"text": TEXT}, ("text",)),
     _tool("osg_multi", "Any other OSG Multi operation: context {query, tokens}; recent {run, attempt, n} and range "
           "{run, attempt, from, n} flight samples; events {n}; streams {} lists the stored flights; similar "
           "{state, n, least} past situations.", {"op": TEXT, "args": {"type": "object"}}, ("op",)),
@@ -141,8 +140,6 @@ class System2:
         if name == "memory_search":
             r = self.memory.ask({"op": "search", "kind": args["kind"], "query": args["words"], "n": 3})
             return [x["text"][:400] for x in r.get("items", [])]
-        if name == "memory_save":
-            return self.memory.note("granite", "advice", args["text"])
         if name == "osg_multi":
             if args["op"] not in ("context", "recent", "range", "events", "streams", "similar"):
                 return {"error": "unknown operation"}
