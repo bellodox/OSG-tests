@@ -11,7 +11,7 @@ learns from what they gave. System 2 (Granite) is asked only when there is nothi
 System 1 asks. System 0 (here and in the plugin) waits, turns the ship and burns. Flights are flown one after another;
 each leaves a lesson, its burns and its path in OSG Multi. The rules (goal, vehicle, kinds, moves, limits) are read
 from OSG."""
-import argparse, json, math, time
+import argparse, json, math, os, time
 from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 
@@ -85,6 +85,7 @@ def main():
     R = memory.rules()
     moon.use(R)
     memory.seed(R)
+    learned = os.environ.get("ORBIT_LEARNED_ONLY") == "1"   # no System 2, no new burns: what OSG holds, or nothing
     SC = R["score"]
     goal, KINDS, LIMIT, T, S = R["goal"], R["kinds"], R["limits"], R["timing"], R["scales"]
     horizon = T["forecast_days"] * 86400.0
@@ -101,6 +102,9 @@ def main():
         for name, (tried_n, better_n) in r.get("helped", {}).items():
             c = helped[r["burn"]].setdefault(name, [0, 0])
             c[0], c[1] = c[0] + tried_n, c[1] + better_n
+    stats["learned_only"] = learned                     # with this, runs on old and empty memory can be set side by side
+    stats["memory_at_start"] = {"flown_burns": sum(len(memory.recall(k + "_flown", 10 ** 6)) for k in KINDS),
+                                "case_records": len(memory.recall("cases", 10 ** 6))}
     deadline = time.time() + a.minutes * 60
 
     def fly_by_hand(c):
@@ -201,7 +205,7 @@ def main():
         found = memory.graphrag("lesson: Moon crossing. " + state_text(f), 500)
         note = f" Memory: {found[0]['task']}: {found[0]['decision'][:160]}" if found else ""
         _, q = mind.pick(state_text(f) + note + " What now?", criteria, len(options))
-        choice = max(options, key=lambda o: value.get(o, R["untried_value"]) + mind.last.get(o, 0))
+        choice = max(options, key=lambda o: value.get(o, 0.0 if learned else R["untried_value"]) + mind.last.get(o, 0))
         say({"system1": choice, "state": state_text(f), "values": {o: round(value[o], 2) for o in value}})
         return {"choice": choice, "q": q, "sit": sit_of(f), "score": score(f)}
 
@@ -338,11 +342,11 @@ def main():
                 stop += took                                # no simulator time passed
                 if v:
                     batch.insert(0, (v, *slot))
-            if not batch and not pending and not ahead and (best is None or dry >= LIMIT["stuck"]):
+            if not batch and not learned and not pending and not ahead and (best is None or dry >= LIMIT["stuck"]):
                 why_now = why or ("Nothing in memory to start from." if best is None else
                                   f"{LIMIT['stuck']} rehearsals brought no gain. Best: {best[3]} with {best[1]}.")
                 pending, dry = (ask_commander(kind, why_now, read), "granite", "", "", None), 0
-            if not batch and best is not None:
+            if not batch and not learned and best is not None:
                 may_ask = dry >= LIMIT["ask_after"] and not asked and not ahead and not pending
                 batch = proposals(kind, best[1], last, tried, repeat, scale, may_ask, best[3], seen)
                 for _, *slot in [b for b in batch if b[0] is None]:      # System 1 escalates
@@ -350,7 +354,7 @@ def main():
                     why_now = f"System 1 escalates. Best: {best[3]} with {best[1]}."
                     pending = (ask_commander(kind, why_now, read), *slot)
                 batch = [b for b in batch if b[0] is not None]
-            if not batch:
+            if not batch and not learned:
                 batch = spread(kind, tried, seen)
             if not batch:
                 if not pending:
