@@ -14,11 +14,14 @@ periapsis of at least 200 km with engines off, within 6 hours of wall-clock time
    of its best plan at a time, each change rehearsed (up to 16 before the first flight, 8 after a failed one). Part 1:
    the whole flight from the pad, as a chain of forecasts. Part 2: the first burn, searched with the burn that follows
    it. The best plan is kept in OSG Multi (`flight_plan`, and a graph record).
-3. Part 1: the plan step's action is flown while the instruments allow it. Before flying on, OSG Compute forecasts it
-   two minutes ahead; if it ends the flight (ground, fall, height limit, peak over the goal, empty tanks) System 1
-   chooses instead, and is told the step is failing. Without a plan, or once it is flown, System 1 chooses.
+3. Part 1: the plan step's action is flown while the instruments allow it. OSG Compute flies it ahead (two minutes, or
+   until the step ends or orbit is reached); if it would end the flight first (ground, fall, height limit, empty tanks,
+   or a peak over the goal within 20 s) System 1 chooses instead, and is told the step is failing. A powered step is
+   read again every 10 s. The rehearsal ends each step at the same reading as the flight does. Part 2: the plan's
+   `until` readings count, and burns and coasts are read on the way. Without a plan, or once it is flown, System 1
+   chooses.
 4. After a failed flight Granite gets where every step ended or was left, and revises. A revision that rehearses worse
-   replaces the plan only after three failed flights.
+   than the best plan so far replaces it only after three failed flights. `python3 crew/test_checks.py` tests these checks.
 5. A flight that ends badly is worth 0.3 of what its states had reached, so its actions are not learned as good ones.
 
 Forecasts: Part 1 one minute ahead for each action compared; Part 2 where coasting leads at every decision. Granite

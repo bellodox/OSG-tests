@@ -54,7 +54,7 @@ class Planner:
         self.name, self.goal, self.actions, self.rehearse = name, goal, actions, rehearse
         self.instruments = [*instruments, "seconds_in_step"]
         self.steps, self.score, self.text, self.failed, self.version = [], 0.0, "", 0, 0
-        self.tried, self.reading = False, ""
+        self.tried, self.reading, self.top = False, "", 0.0
 
     def ask(self, user, schema, tokens):
         manual = "\n".join(n["text"] for n in self.memory.notes("manual", 40))[:14000]
@@ -79,8 +79,13 @@ class Planner:
                                   200)["questions"]
         except Exception as e:
             self.log({"plan_error": repr(e)[:200]})
+        self.record("system2", "plan_questions", "commander", {"goal": self.goal}, {"questions": questions})
+        return self.recall(questions[:5])
+
+    def recall(self, questions):
+        """What OSG Multi holds on these questions now, and the latest lessons."""
         found = {}
-        for q in questions[:5]:
+        for q in questions:
             for item in self.memory.graphrag(q, 600):
                 found.setdefault(item["id"], f"- {item['task']}: {item['decision'][:300]}")
         lessons = [f"- {n['text'][:250]}" for n in self.memory.notes("lesson", 8)]
@@ -146,6 +151,8 @@ class Planner:
 
     def adopt(self, best, after):
         self.steps, self.score, self.text = best[0], best[1]["score"], best[1]["text"]
+        # the mark a later plan is held against: it moves down only when a worse plan had to be taken
+        self.top = self.score if self.score < self.top - 0.05 else max(self.top, self.score)
         self.failed, self.version = 0, self.version + 1
         plan = {"goal": self.name, "version": self.version, "after": after, "steps": self.steps,
                 "rehearsal": self.text, "score": round(self.score, 3)}
@@ -172,14 +179,19 @@ class Planner:
 
     def revise(self, report):
         """After a failed flight."""
-        if not self.steps:
+        if not self.steps:                              # no plan was written before: write one now
+            self.first(f"a flight failed: {report}")
             return
         self.failed += 1
         try:
-            best = self.draft(f"The plan {json.dumps(self.steps)} was flown and failed: {report}\n"
-                              "Change what made it fail.", 8, 240, (self.steps, {"score": self.score, "text": self.text}))
-            # a revision that rehearses worse replaces the plan only after it has failed several times
-            if best and (best[1]["score"] >= self.score - 0.05 or self.failed >= 3):
+            lately = self.recall([f"How is this reached: {self.goal}", report[:200]])    # what was learned since
+            now = self.rehearse(self.steps)             # the present plan, as the forecast stands today
+            self.score, self.text = now["score"], now["text"]
+            best = self.draft(f"SINCE THE LAST PLAN\n{lately[:3000]}\n"
+                              f"The plan {json.dumps(self.steps)} was flown and failed: {report}\n"
+                              "Change what made it fail.", 8, 240, (self.steps, now))
+            # a plan that rehearses worse than the best so far is taken only after several failures
+            if best and (best[1]["score"] >= self.top - 0.05 or self.failed >= 3):
                 self.adopt(best, report[:300])
         except Exception as e:
             self.log({"plan_error": repr(e)[:200]})

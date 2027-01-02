@@ -555,7 +555,8 @@ private:
     if (tiltedFor >= 10.0) why = "tipped_over";
     else if (ground && airborne && lastSpeed > 10.0) why = "hard_impact";
     else if (ground && wasAirborne && flight > 60.0) why = "landed_again";
-    else if (v->GetFuelMass() <= 0.0 && pe < 200.0) why = "fuel_empty";
+    // without fuel a flight is lost: short of 200 km over the planet of the pad, and on an impact course elsewhere
+    else if (v->GetFuelMass() <= 0.0 && pe < (v->GetSurfaceRef() == pad.rbody ? 200.0 : 0.0)) why = "fuel_empty";
     else if (alt > ceiling) why = "too_high";
     if (ground) airborne = false;
     lastSpeed = speed;

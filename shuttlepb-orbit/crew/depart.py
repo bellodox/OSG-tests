@@ -36,6 +36,23 @@ def command(seq, seconds, main=0, mode=3, warp=1, hover=0, rcs=(0, 0, 0), live=2
             f"{rcs[0]} {rcs[1]} {rcs[2]} 0 {live} {warp}")
 
 
+def step_now(steps, at, since, t, facts):
+    """The plan's step in force: (number, since when) from step `at`. A step whose 'until' already holds is over."""
+    while at < len(steps) and planning.met(steps[at], facts, t - since):
+        at, since = at + 1, t
+    return at, since
+
+
+def after_burn(steps, at, kind):
+    """The step after a burn of this kind has been flown."""
+    return next((j + 1 for j in range(at, len(steps)) if steps[j]["action"] == kind), at)
+
+
+def piece(left):
+    """How long the next piece of a burn is. The last one is never under 2 s: the plugin's shortest command is 0.2 s."""
+    return left if left <= 12.0 else 10.0
+
+
 def spot(v):
     return (v[0], round(v[1], 4), round(v[2], 4))
 
@@ -150,11 +167,17 @@ def main():
         look()
 
     def plan_step():
-        """The plan's step now: the first burn of it that has not been flown. (number, step) or None."""
-        steps, at = planner.steps, 0
-        for burn in flight["burns"]:
-            at = next((j + 1 for j in range(at, len(steps)) if steps[j]["action"] == burn["kind"]), at)
-        return next(((j, s) for j, s in enumerate(steps) if j >= at and s["action"] != "coast"), None)
+        """The plan's step now, or None: burns flown and steps whose 'until' holds are behind."""
+        steps = planner.steps
+        for burn in flight["burns"][flight["plan_burns"]:]:
+            flight["plan_at"] = after_burn(steps, flight["plan_at"], burn["kind"])
+            flight["plan_since"] = sim.obs["t"]
+        flight["plan_burns"] = len(flight["burns"])
+        if flight["facts"]:
+            flight["plan_at"], flight["plan_since"] = step_now(steps, flight["plan_at"],
+                                                               flight["plan_since"], sim.obs["t"], flight["facts"])
+        at = flight["plan_at"]
+        return (at, steps[at]) if at < len(steps) else None
 
     def plan_line():
         at = plan_step()
@@ -575,6 +598,8 @@ def main():
         obs = sim.obs
         facts = facts_of(obs)
         for j, s in enumerate(steps):
+            if planning.met(s, facts, 0):                   # its 'until' holds already: the step would do nothing
+                continue
             k = KINDS.get(s["action"])
             if k and all(low <= facts[x] <= high for x, (low, high) in k["when"].items()):
                 made = plan(s["action"], moon.state_of(obs), obs["t"], obs["fuel_kg"], ahead=True,
@@ -588,7 +613,8 @@ def main():
     # ---- flying: one simulator, one flight after another ----
     flight = {"attempt": None, "phase": "start", "burns": [], "man": None, "checked": 0.0, "until": 0.0,
               "fixes": 0, "left_at": 0.0, "decision": None, "chosen": [], "began": (time.time(), None), "rehearsed": 0, "held": 0.0, "last": None,
-              "order": None, "report": ""}
+              "order": None, "report": "", "facts": None, "plan_at": 0, "plan_since": 0.0, "plan_burns": 0,
+              "coast_pass": 0.0, "burn_end": 0.0}
 
     def learn(ok, result, more):
         man, order = flight["man"], flight["order"]
@@ -693,7 +719,7 @@ def main():
         for end in R["ends"]:                                       # how a flight can end in failure, as OSG holds it
             if all(low <= seen[x] <= high for x, (low, high) in end["when"].items()):
                 return over(False, end["why"])
-        facts = facts_of(obs)
+        facts = flight["facts"] = facts_of(obs)
         judge(facts)
         if reached(obs):                                            # it must still be there one revolution later
             turn = sums("period", {"pe_km": obs["tgt_pe_km"], "ap_km": obs["tgt_ap_km"], "gm": moon.GM_MOON,
@@ -718,6 +744,9 @@ def main():
                              "speed_m_s": facts["tgt_speed"], "share": T["coast_share"], "max_s": T["reassess_h"] * 3600,
                              "receding": bool(flight["left_at"]) and not facts["moon_orbit"]})["span_s"]
         flight["until"], flight["phase"] = sim.obs["t"] + span, "coast"
+        flight["coast_pass"], flight["looked"] = facts["pass_km"], sim.obs["t"]
+        at = plan_step()
+        flight["coast_step"] = at[1]["action"] if at else None
         obs = sim.obs
         preparing[0] = helper.submit(prepare, facts_of(obs), moon.state_of(obs), obs["t"], obs["fuel_kg"], span)
         return None
@@ -733,17 +762,31 @@ def main():
     orbit_from, moved_in = json.loads(Path(path).read_text()) if path else None, [False]
     GOALS = json.loads((Path(__file__).parent / "goals.json").read_text(encoding="utf-8"))
 
+    def off_deg(obs, man):
+        """Degrees between the nose and the burn's direction, by OSG Compute."""
+        return round(sums("off", {"r": obs["r"], "v": obs["v"], "tgt_r": obs["tgt_r"], "tgt_v": obs["tgt_v"],
+                     "nose": obs["nose"], "direction": moon.push(0, obs["fuel_kg"], man["direction"])["direction"],
+                     "about_target": KINDS[man["kind"]].get("about_target", False)
+                     or obs["tgt_dist_km"] < T["near_moon_km"]})["off_deg"], 1)
+
     def step():
         """System 0: the next command for the ship."""
         obs, phase = sim.obs, flight["phase"]
         if phase not in ("start", "restoring") and obs["attempt"] != flight["attempt"]:
             over(False, "the simulator restarted the flight: " + obs.get("restart", ""))
         if flight["phase"] == "burning" and obs.get("event") == "heartbeat":
+            man, left = flight["man"], flight["burn_end"] - obs["t"]
+            if left > 0.05:
+                off = off_deg(obs, man)
+                if off <= 3 * T["aim_deg"] and obs["fuel_kg"] > 0:
+                    return command(sim.seq, piece(left), main=1, mode=moon.MODES[man["direction"]], live=0)
+                say({"burn_cut": {"nose_off_deg": off, "fuel_kg": obs["fuel_kg"], "left_s": round(left, 1)}})
             evaluate()
         obs = sim.obs
         if flight["phase"] == "start":
             flight.update(burns=[], man=None, left_at=0.0, decision=None, chosen=[], began=(time.time(), None),
-                          rehearsed=stats["rehearsals"], held=held_s[0], report="")
+                          rehearsed=stats["rehearsals"], held=held_s[0], report="", facts=None, plan_at=0,
+                          plan_since=obs["t"], plan_burns=0)
             if not orbit_from:
                 sim.send(restore_line(obs, R["start"]["moon_ahead_deg"], lambda v: sums("place", v), R["start"]), "restore.txt")
                 flight["phase"], flight["attempt"] = "restoring", obs["attempt"]
@@ -771,12 +814,25 @@ def main():
             flight["phase"] = "free"
         if flight["phase"] == "coast" and obs["t"] >= flight["until"] - 1:
             flight["phase"] = "free"
+        if flight["phase"] == "coast" and obs["t"] - flight.get("looked", 0) >= 300:
+            flight["looked"] = obs["t"]
+            facts = flight["facts"] = facts_of(obs)
+            at = plan_step()
+            seen = {**obs, "days_gone": (obs["t"] - flight["left_at"]) / 86400 if flight["left_at"] else 0}
+            ended = any(all(low <= seen[x] <= high for x, (low, high) in e["when"].items()) for e in R["ends"])
+            hit = facts["pass_km"] < 0 <= flight["coast_pass"]          # now on a course into the Moon
+            waited = at and at[1]["action"] != "coast" and flight.get("coast_step") == "coast"   # the plan's coast is over
+            flight["coast_step"] = at[1]["action"] if at else None
+            if ended or hit or waited:
+                say({"coast_cut": "flight end" if ended else "impact course" if hit else "plan's coast over"})
+                flight["phase"] = "free"
         if flight["phase"] == "free":
             decide(sim.obs)
         obs = sim.obs
         if flight["phase"] == "coast":
             left = flight["until"] - obs["t"]
-            return command(sim.seq, max(1.0, min(3600.0, left)), mode=0, warp=1000 if left > T["warp_100_above_s"] else 10)
+            every = 300.0 if obs["tgt_dist_km"] < T["near_moon_km"] else 1800.0    # then it is read again
+            return command(sim.seq, max(1.0, min(every, left)), mode=0, warp=1000 if left > T["warp_100_above_s"] else 10)
         if flight["phase"] == "wait":
             man, left = flight["man"], flight["man"]["start_t"] - obs["t"]
             mode = moon.MODES[man["direction"]]
@@ -799,10 +855,7 @@ def main():
             if left > 0.02:                                     # turn the ship with the autopilot
                 return command(sim.seq, max(0.02, min(left, 30.0)), mode=mode)
             # the engine fires only with the nose on the burn's direction (OSG Compute), else the ship turns on
-            flight["off"] = round(sums("off", {"r": obs["r"], "v": obs["v"], "tgt_r": obs["tgt_r"], "tgt_v": obs["tgt_v"],
-                                  "nose": obs["nose"], "direction": moon.push(0, obs["fuel_kg"], man["direction"])["direction"],
-                                  "about_target": KINDS[man["kind"]].get("about_target", False)
-                                  or obs["tgt_dist_km"] < T["near_moon_km"]})["off_deg"], 1)
+            flight["off"] = off_deg(obs, man)
             if flight["off"] > T["aim_deg"]:
                 return command(sim.seq, 3.0, mode=mode)
             seconds = moon.forecast(compute, moon.state_of(obs), burn=moon.push(man["dv"], obs["fuel_kg"], man["direction"]),
@@ -810,7 +863,8 @@ def main():
             flight["phase"] = "burning"
             if KINDS[man["kind"]].get("leaves"):
                 flight["left_at"] = obs["t"]
-            return command(sim.seq, seconds, main=1, mode=mode)
+            flight["burn_end"] = obs["t"] + seconds
+            return command(sim.seq, piece(seconds), main=1, mode=mode, live=0)
         return command(sim.seq, 0.2)
 
     try:
